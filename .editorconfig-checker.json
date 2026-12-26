@@ -1,0 +1,4 @@
+{
+	"Version": "v4.1.0",
+	"Exclude": ["^\\.atl/", "^pnpm-lock\\.yaml$"]
+}
