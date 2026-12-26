@@ -15,15 +15,15 @@ project. Before you start, please take a moment to read these guidelines to ensu
 
 3. **Create a Branch**: Create a new branch for your contribution.
 
-    Use a descriptive name for the branch, such as `feat/new-feature` or `fix/issue-fix`.
+    Use a descriptive name for the branch, such as `feat/...` or `fix/...`.
 
     ```bash
-    git checkout -b feat/new-feature
+    git switch -c feat/<new-feature-description>
     ```
 
 4. **Make Changes**: Make your desired changes to the codebase.
 
-    Please ensure your code follows our coding standards and conventions.
+    Please ensure your code follows our coding standards and conventions. See [Formatting](#formatting) section.
 
 5. **Commit Your Changes**: Commit your changes with a clear and concise commit message.
 
@@ -48,6 +48,23 @@ project. Before you start, please take a moment to read these guidelines to ensu
 9. **Merge and Cleanup**: Once your pull request is approved, it will be merged into the main codebase.
 
     You can then delete the branch and keep your fork up to date with the original repository.
+
+## Formatting
+
+Every file is formatted with [Prettier](https://prettier.io) and checked against `.editorconfig` with
+[editorconfig-checker](https://github.com/editorconfig-checker/editorconfig-checker). Both tools are pinned in
+`package.json`, so a global install is not needed.
+
+You need Node 24.14 or newer; pnpm comes from the `packageManager` field.
+
+```bash
+pnpm install --frozen-lockfile
+pnpm format        # rewrite every file in place
+pnpm format:check  # verify without writing
+```
+
+`pnpm format:check` runs on every pull request and fails when a file does not follow the conventions, so run
+`pnpm format` before you push. The first run downloads the checker binary and needs network access.
 
 ## Code of Conduct
 
