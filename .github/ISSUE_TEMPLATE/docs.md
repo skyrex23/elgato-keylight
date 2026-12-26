@@ -16,4 +16,4 @@ assignees: ""
 
 ## How to verify
 
-<!-- Optional: concrete steps to confirm the docs work as intended once updated. If this is a discussion-only issue, write "N/A" or leave blank. -->
+<!-- Optional: steps to confirm the docs work once updated. Write "N/A" for a discussion-only issue. -->

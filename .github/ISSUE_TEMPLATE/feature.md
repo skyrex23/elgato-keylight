@@ -16,4 +16,4 @@ assignees: ""
 
 ## How to verify
 
-<!-- Optional: concrete steps to confirm the change works once implemented. If this is a discussion-only issue, write "N/A" or leave blank. -->
+<!-- Optional: steps to confirm the change works once implemented. Write "N/A" for a discussion-only issue. -->
