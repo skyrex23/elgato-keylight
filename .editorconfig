@@ -10,7 +10,12 @@ max_line_length          = 120
 trim_trailing_whitespace = true
 
 [*.md]
-indent_style = space
+indent_size     = 2
+indent_style    = space
+max_line_length = off
+
+[internal/cli/run.go]
+indent_style = unset
 
 [*.sh]
 space_redirects    = true
