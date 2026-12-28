@@ -75,6 +75,11 @@ func allDevices(
 	}
 	found, err := deps.discoverer.Discover(ctx)
 	if err != nil {
+		// A failing scan must not hide a light whose address is pinned in the
+		// configuration: those lights are reachable without discovery.
+		if pinned := discovery.Merge(cfg, nil); len(pinned) > 0 {
+			return pinned, nil
+		}
 		return nil, fmt.Errorf("discovery: %w", err)
 	}
 	return discovery.Merge(cfg, found), nil

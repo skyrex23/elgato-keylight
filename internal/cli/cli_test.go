@@ -380,3 +380,37 @@ func TestHelp(t *testing.T) {
 		}
 	}
 }
+
+func TestHelpWithExtraArgumentsIsAUsageError(t *testing.T) {
+	for _, args := range [][]string{{"help", "extra"}, {"-h", "extra"}, {"--help", "extra"}} {
+		got := runCLI(t, args, nil, "", nil)
+		want := "elgato-keylight: unexpected argument \"extra\"\n"
+		if got.code != 2 || got.stdout != "" || got.stderr != want {
+			t.Errorf("Run(%v) = %+v, want code 2 and stderr %q", args, got, want)
+		}
+	}
+}
+
+func TestConfiguredLightSurvivesAFailingDiscovery(t *testing.T) {
+	running := newRunningLight(t, "one", "Desk", light.State{On: true, Brightness: 50, Temperature: 222})
+	address := net.JoinHostPort(running.device.Host, strconv.Itoa(running.device.Port))
+	configPath := writeConfig(t, "[[devices]]\nhost = \""+address+"\"\n")
+	failing := discovery.Func(func(context.Context) ([]discovery.Device, error) {
+		return nil, fmt.Errorf("no answers")
+	})
+	got := runCLI(t, []string{"status"}, nil, configPath, nil, cli.WithDiscoverer(failing))
+	if got.code != 0 || got.stderr != "" || !strings.Contains(got.stdout, "Brightness: 50%") {
+		t.Fatalf("Run() = %+v, want the configured light to be read", got)
+	}
+}
+
+func TestFailingDiscoveryWithoutConfigurationStillFails(t *testing.T) {
+	failing := discovery.Func(func(context.Context) ([]discovery.Device, error) {
+		return nil, fmt.Errorf("no answers")
+	})
+	got := runCLI(t, []string{"status"}, nil, "", nil, cli.WithDiscoverer(failing))
+	want := "elgato-keylight: discovery: no answers\n"
+	if got.code != 1 || got.stdout != "" || got.stderr != want {
+		t.Fatalf("Run() = %+v, want code 1 and stderr %q", got, want)
+	}
+}

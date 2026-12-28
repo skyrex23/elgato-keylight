@@ -131,14 +131,41 @@ func configurationPath(deps *dependencies) (string, error) {
 	return filepath.Clean(path), nil
 }
 
+// extraHelpArgument returns the first argument that a help token cannot
+// discard. A help token answers the invocation only when nothing else was
+// asked for; a command word may accompany it only when the command exists.
+func extraHelpArgument(args []string, helpIndex int) (string, bool) {
+	commandSeen := false
+	for index, argument := range args {
+		if index == helpIndex {
+			continue
+		}
+		if !commandSeen && !strings.HasPrefix(argument, "-") {
+			if !knownCommand(argument) {
+				return argument, true
+			}
+			commandSeen = true
+			continue
+		}
+		return argument, true
+	}
+	return "", false
+}
+
 func parseArgs(args []string) (invocation, bool, error) {
 	inv := invocation{timeout: 3 * time.Second}
 	for index := 0; index < len(args); index++ {
 		argument := args[index]
 		if argument == "-h" || argument == "--help" {
+			if offending, ok := extraHelpArgument(args, index); ok {
+				return invocation{}, false, fmt.Errorf("unexpected argument %q", offending)
+			}
 			return invocation{}, true, nil
 		}
 		if argument == "help" && inv.command == "" {
+			if len(args) > 1 {
+				return invocation{}, false, fmt.Errorf("unexpected argument %q", args[1])
+			}
 			return invocation{}, true, nil
 		}
 		if !strings.HasPrefix(argument, "-") {
