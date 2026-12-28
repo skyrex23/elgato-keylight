@@ -1,2 +1,9 @@
 .atl/
 node_modules/
+
+# Build output
+/dist/
+/elgato-keylight
+
+# Coverage
+coverage.out
