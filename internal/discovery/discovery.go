@@ -23,7 +23,6 @@ const (
 	maxWait       = 3 * time.Second
 	retryInterval = time.Second
 	maxAttempts   = 3
-	quietPeriod   = 300 * time.Millisecond
 )
 
 // Device describes one known light, independently of its current HTTP state.
@@ -67,8 +66,10 @@ func NewMDNSWithQuery(query QueryFunc) *MDNSDiscoverer {
 }
 
 // Discover retries an unanswered query after one second, up to three attempts
-// within three seconds. All attempts share the entry stream. The first response
-// starts a 300 ms quiet period, after which the scan finishes early.
+// within three seconds. All attempts share the entry stream. The scan does
+// not end on a quiet period: it collects responses until the three second
+// deadline (maxWait) closes the window or until the context is cancelled, so
+// a light that answers late is still discovered.
 func (d *MDNSDiscoverer) Discover(ctx context.Context) ([]Device, error) {
 	query := d.query
 	if query == nil {
@@ -95,13 +96,6 @@ func (d *MDNSDiscoverer) Discover(ctx context.Context) ([]Device, error) {
 	retryC := retry.C
 	deadline := time.NewTimer(maxWait)
 	defer deadline.Stop()
-	var quiet *time.Timer
-	var quietC <-chan time.Time
-	defer func() {
-		if quiet != nil {
-			quiet.Stop()
-		}
-	}()
 	devices := make(map[string]Device)
 	var queryErr error
 	for {
@@ -113,13 +107,7 @@ func (d *MDNSDiscoverer) Discover(ctx context.Context) ([]Device, error) {
 			device, ok := DeviceFromEntry(entry)
 			if ok {
 				devices[device.ID] = device
-				if quiet == nil {
-					quiet = time.NewTimer(quietPeriod)
-					quietC = quiet.C
-				}
 			}
-		case <-quietC:
-			return deviceMapValues(devices), nil
 		case <-retryC:
 			if attempts < maxAttempts {
 				startAttempt()
@@ -322,7 +310,7 @@ func Merge(cfg config.Config, discovered []Device) []Device {
 	for _, configured := range cfg.Devices {
 		match := -1
 		for i, candidate := range remaining {
-			if configured.ID != "" && candidate.ID == configured.ID {
+			if configured.ID != "" && strings.EqualFold(candidate.ID, configured.ID) {
 				match = i
 				break
 			}
@@ -370,7 +358,7 @@ func Merge(cfg config.Config, discovered []Device) []Device {
 		// A second discovery entry with the same stable id is the same light.
 		filtered := remaining[:0]
 		for _, candidate := range remaining {
-			if candidate.ID != device.ID {
+			if !strings.EqualFold(candidate.ID, device.ID) {
 				filtered = append(filtered, candidate)
 			}
 		}

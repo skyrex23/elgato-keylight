@@ -40,6 +40,42 @@ func TestMergeConfigAndDiscovery(t *testing.T) {
 	}
 }
 
+func TestMergeMatchesConfiguredIDCaseInsensitively(t *testing.T) {
+	cfg := config.Config{
+		Devices: []config.Device{{Host: "192.0.2.10", ID: "SERIAL-1"}},
+	}
+	found := []discovery.Device{
+		{ID: "serial-1", Name: "Studio", Host: "192.0.2.110", Port: 9123},
+	}
+	merged := discovery.Merge(cfg, found)
+	if len(merged) != 1 {
+		t.Fatalf("Merge() returned %d devices, want the configured device once: %+v", len(merged), merged)
+	}
+	device := merged[0]
+	if device.Host != "192.0.2.10" || device.Name != "Studio" || !device.Pinned {
+		t.Fatalf("Merge() device = %+v", device)
+	}
+}
+
+func TestMergeMatchesIDOnlyConfigCaseInsensitively(t *testing.T) {
+	cfg := config.Config{
+		Devices: []config.Device{{ID: "SERIAL-1"}},
+	}
+	found := []discovery.Device{
+		{ID: "serial-1", Name: "Studio", Host: "192.0.2.20", Port: 9123},
+	}
+	merged := discovery.Merge(cfg, found)
+	if len(merged) != 1 {
+		t.Fatalf("Merge() returned %d devices, want the discovered device once: %+v", len(merged), merged)
+	}
+	if merged[0].Host != "192.0.2.20" || merged[0].Name != "Studio" {
+		t.Fatalf("Merge() device = %+v", merged[0])
+	}
+	if !merged[0].Pinned || merged[0].ID != "SERIAL-1" {
+		t.Fatalf("Merge() device = %+v, want the configured id and a pinned device", merged[0])
+	}
+}
+
 func TestDeviceFromEntryDecodesNameAndTXTID(t *testing.T) {
 	got, ok := discovery.DeviceFromEntry(&mdns.ServiceEntry{
 		Name:   `Elgato\ Key\ Light\ MK\ 2\ 4259._elg._tcp.local.`,

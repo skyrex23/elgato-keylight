@@ -94,8 +94,22 @@ func New(host string, port int, timeout time.Duration) *Client {
 	return &Client{
 		host:     host,
 		endpoint: "http://" + address + "/elgato/lights",
-		http:     &http.Client{Timeout: timeout},
+		http:     &http.Client{Timeout: timeout, Transport: newTransport()},
 	}
+}
+
+// newTransport returns the transport used to reach a light. It is a clone of
+// the default transport with the proxy support removed: a configured HTTP_PROXY
+// or HTTPS_PROXY must never intercept requests to a light on the local network.
+// The default transport itself is left untouched for the rest of the process.
+func newTransport() *http.Transport {
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		base = &http.Transport{}
+	}
+	transport := base.Clone()
+	transport.Proxy = nil
+	return transport
 }
 
 // errEmptyHost rejects requests without a host: an empty host would resolve

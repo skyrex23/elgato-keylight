@@ -37,14 +37,14 @@ func TestDiscoverRetriesUnansweredQuery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Discover() error = %v", err)
 	}
-	if attempts.Load() != 2 {
-		t.Fatalf("query attempts = %d, want 2", attempts.Load())
+	if attempts.Load() != 3 {
+		t.Fatalf("query attempts = %d, want 3 before the window closes", attempts.Load())
 	}
 	if len(devices) != 1 || devices[0].ID != "second" {
 		t.Fatalf("Discover() devices = %+v", devices)
 	}
-	if elapsed < 950*time.Millisecond || elapsed > 2*time.Second {
-		t.Fatalf("retry scan took %v, want about 1.3 s", elapsed)
+	if elapsed < 950*time.Millisecond || elapsed > 3500*time.Millisecond {
+		t.Fatalf("retry scan took %v, want at least one retry and the full window", elapsed)
 	}
 }
 
@@ -80,12 +80,15 @@ func TestDiscoverCollectsEntriesFromEveryAttempt(t *testing.T) {
 	}
 }
 
-func TestDiscoverQuietPeriodEndsScanBeforeRetry(t *testing.T) {
+func TestDiscoverRunsUntilWindowCloses(t *testing.T) {
 	var attempts atomic.Int32
-	unicast := make(chan bool, 1)
+	unicast := make(chan bool, 3)
 	query := func(ctx context.Context, params *mdns.QueryParam) error {
 		attempts.Add(1)
-		unicast <- params.WantUnicastResponse
+		select {
+		case unicast <- params.WantUnicastResponse:
+		default:
+		}
 		params.Entries <- retryEntry("only", "192.0.2.1")
 		<-ctx.Done()
 		return ctx.Err()
@@ -96,18 +99,47 @@ func TestDiscoverQuietPeriodEndsScanBeforeRetry(t *testing.T) {
 	if err != nil || len(devices) != 1 {
 		t.Fatalf("Discover() = %+v, %v", devices, err)
 	}
-	if attempts.Load() != 1 {
-		t.Fatalf("quiet scan made %d attempts, want 1", attempts.Load())
+	if attempts.Load() != 3 {
+		t.Fatalf("scan made %d attempts, want 3 before the window closes", attempts.Load())
 	}
 	if !<-unicast {
 		t.Fatal("query did not request a unicast response")
 	}
-	if elapsed < 250*time.Millisecond || elapsed >= time.Second {
-		t.Fatalf("quiet scan took %v, want about 300 ms and no retry", elapsed)
+	if elapsed < 2*time.Second || elapsed > 3500*time.Millisecond {
+		t.Fatalf("scan took %v, want the full 3 s window", elapsed)
 	}
 }
 
-func TestDiscoverOtherServicesDoNotTriggerQuietExit(t *testing.T) {
+func TestDiscoverCollectsLateResponseInsideWindow(t *testing.T) {
+	var attempts atomic.Int32
+	query := func(ctx context.Context, params *mdns.QueryParam) error {
+		if attempts.Add(1) != 1 {
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		params.Entries <- retryEntry("first", "192.0.2.1")
+		select {
+		case <-time.After(600 * time.Millisecond):
+			params.Entries <- retryEntry("late", "192.0.2.2")
+		case <-ctx.Done():
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	devices, err := discovery.NewMDNSWithQuery(query).Discover(t.Context())
+	if err != nil {
+		t.Fatalf("Discover() error = %v", err)
+	}
+	ids := make(map[string]bool, len(devices))
+	for _, device := range devices {
+		ids[device.ID] = true
+	}
+	if !ids["first"] || !ids["late"] {
+		t.Fatalf("Discover() devices = %+v, want the late reply as well", devices)
+	}
+}
+
+func TestDiscoverOtherServicesDoNotEndScan(t *testing.T) {
 	var attempts atomic.Int32
 	query := func(ctx context.Context, params *mdns.QueryParam) error {
 		attempt := attempts.Add(1)
@@ -126,7 +158,7 @@ func TestDiscoverOtherServicesDoNotTriggerQuietExit(t *testing.T) {
 	if err != nil || len(devices) != 1 || devices[0].ID != "elgato" {
 		t.Fatalf("Discover() = %+v, %v", devices, err)
 	}
-	if attempts.Load() != 2 {
+	if attempts.Load() != 3 {
 		t.Fatalf("unrelated entry ended the scan after %d attempts", attempts.Load())
 	}
 }
