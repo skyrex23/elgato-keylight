@@ -7,22 +7,10 @@ support for several lights.
 - Zero configuration for a single light: lights are found with mDNS.
 - Several lights: select by name, hardware id or address.
 
-## Table of contents
-
-- [Requirements](#requirements)
-- [Install](#install)
-- [Quick start](#quick-start)
-- [Commands](#commands)
-- [Configuration](#configuration)
-- [How it works](#how-it-works)
-- [Troubleshooting](#troubleshooting)
-- [Development](#development)
-- [License](#license)
-
 ## Requirements
 
 - Linux.
-- An Elgato Key Light on the same network, already set up with Elgato Control Center.
+- An Elgato Key Light on the same network, already set up and reachable from the host.
 - To build from source: Go 1.25 or newer.
 
 ## Install
@@ -30,7 +18,7 @@ support for several lights.
 ### From a release
 
 Download `elgato-keylight_<version>_linux_<arch>.tar.gz` for your architecture (`amd64` or `arm64`) from the
-repository's releases, check it against the `.sha256` file, and put the binary in your `PATH`:
+repository's releases, check it against the checksum published next to it, and put the binary in your `PATH`:
 
 ```bash
 tar -xzf elgato-keylight_0.1.0_linux_amd64.tar.gz
@@ -57,29 +45,19 @@ make build # dist/elgato-keylight
 elgato-keylight status # power, brightness and color temperature
 ```
 
-## Commands
-
-| Command  | What it does                    |
-| -------- | ------------------------------- |
-| `status` | Show the selected light's state |
-
-`status` prints one line:
+The status command prints one line:
 
 ```text
 Power: on | Brightness: 50% | Color temperature: 4500 K
 ```
 
-### Flags
+## Usage
+
+`elgato-keylight --help` is the source of truth for the commands and the flags: it prints every option the binary
+accepts, so it always matches the version you have installed. The same list lives in the command parser, in
+[internal/cli](internal/cli).
 
 Flags can go before or after the command, in both `--flag value` and `--flag=value` forms.
-
-| Flag                      | Meaning                                                                        |
-| ------------------------- | ------------------------------------------------------------------------------ |
-| `--host ADDRESS`          | Use this light directly (IP or hostname, optional `:port`), skipping discovery |
-| `--device NAME\|ID\|HOST` | Select a light by mDNS name, hardware id or address                            |
-| `--timeout DURATION`      | HTTP timeout (default `3s`)                                                    |
-| `--json`                  | Print JSON instead of text                                                     |
-| `-h`, `--help`            | Show usage                                                                     |
 
 ### Environment variables
 
@@ -140,11 +118,11 @@ id = "02:1A:2B:3C:4D:5E"
 
 # Pin an address when mDNS is not available on the network
 [[devices]]
-host = "192.0.2.77"
+host = "192.0.2.50"
 ```
 
-A device entry needs `id`, `host`, or both. A missing file is not an error; an invalid one is reported with its path and
-the problem.
+- A device entry needs `id`, `host`, or both.
+- A missing file is not an error; an invalid one is reported with its path and the problem.
 
 ## How it works
 
@@ -162,14 +140,10 @@ the problem.
 
 ## Development
 
-```bash
-make build # dist/elgato-keylight
-make test  # go test ./...
-make race  # go test -race ./...
-make lint  # gofmt check and go vet
-```
+The [Makefile](Makefile) is the entry point for every task: run `make help` to list the available targets.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, the formatting rules and the checks a pull request goes
+through.
 
 ## License
 

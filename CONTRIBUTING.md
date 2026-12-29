@@ -4,9 +4,14 @@ Thank you for considering contributing to elgato-keylight.
 
 ## Prerequisites
 
-- Go 1.25 or newer (the version declared in `go.mod`).
+- Go 1.25 or newer (the version declared in [go.mod](go.mod)).
 - GNU Make.
-- golines v0.16.1, to wrap long lines: `go install github.com/golangci/golines@v0.16.1`.
+- Node 24.14 or newer.
+- pnpm, with the version taken from the `packageManager` field of [package.json](package.json).
+
+golines is not a prerequisite: it is pinned in the [Makefile](Makefile) and run through `go run`, so there is nothing to
+install globally. The same goes for the formatting tools: `pnpm install --frozen-lockfile` installs the pinned ones
+once.
 
 ## Getting started
 
@@ -19,59 +24,44 @@ make test
 
 ## Build and test
 
-| Command      | What it does                            |
-| ------------ | --------------------------------------- |
-| `make build` | Static binary in `dist/elgato-keylight` |
-| `make test`  | `go test ./...`                         |
-| `make race`  | `go test -race ./...`                   |
-| `make lint`  | gofmt check and `go vet`                |
-| `make fmt`   | Format the code                         |
-
-`go test ./...` needs no hardware: lights are faked with `httptest` and discovery with a fake discoverer. A real light
-on the network is only for manual checks, and only for reading.
-
-## Project layout
-
-```text
-cmd/elgato-keylight/   entry point (thin)
-internal/light/        HTTP client for /elgato/lights, ranges, mired/Kelvin conversion
-internal/config/       configuration file: load and validate
-internal/discovery/    mDNS discovery and merge with configured devices
-internal/cli/          argument parsing, commands, output, exit codes
-```
-
-## Formatting
-
-Every file is formatted with [Prettier](https://prettier.io) and checked against `.editorconfig` with
-[editorconfig-checker](https://github.com/editorconfig-checker/editorconfig-checker). Both tools are pinned in
-`package.json`, so a global install is not needed.
-
-You need Node 24.14 or newer; pnpm comes from the `packageManager` field.
+The [Makefile](Makefile) is the single entry point of the repository, and `make help` lists every target it provides. A
+couple of examples:
 
 ```bash
-pnpm install --frozen-lockfile
-pnpm format        # rewrite every file in place
-pnpm format:check  # verify without writing
+make test
+make race
 ```
 
-`pnpm format:check` runs on every pull request and fails when a file does not follow the conventions, so run
-`pnpm format` before you push. The first run downloads the checker binary and needs network access.
+`go test ./...` needs no hardware: the lights are faked with an in-process HTTP test server and a fake discoverer. A
+real light on the network is only for manual checks, and only for reading.
 
-## Conventions
+The release build stamps the version with `-ldflags`, while a local build reports the revision it was built from.
 
-- Format with `gofmt`, then wrap lines longer than 120 characters with `golines -m 120 -w .`; the `.editorconfig`
-  settings apply to other files.
-- Tests come first for a behavior change: write the failing test, then the implementation. Tests assert the exit code,
+## Contribution rules
+
+### Formatting
+
+`make fmt` formats everything and `make fmt-check` verifies it without writing. The Go code is formatted with `gofmt`
+and wrapped with golines at 120 columns; the documentation and the other files are formatted with Prettier and checked
+with editorconfig-checker.
+
+The rules come from [.editorconfig](.editorconfig), [.prettierrc.json](.prettierrc.json) and
+[.editorconfig-checker.json](.editorconfig-checker.json), so read them before you format anything by hand.
+
+### Conventions
+
+- Tests come first for a behavior change: write the failing test, then the implementation. A test asserts the exit code,
   stdout and stderr, and that rejected input leaves the fake light's state unchanged.
-- Dependencies are pure Go only, and a new dependency needs a discussion first. The current ones are `hashicorp/mdns`
-  and `BurntSushi/toml`.
+- Dependencies are pure Go only, and a new dependency needs a discussion first. The ones in use are listed in
+  [go.mod](go.mod).
 - Comments explain why, not what. Code, comments and documentation are in English.
 
-## Commits and pull requests
+### Commits and pull requests
 
-- Commit messages and pull request titles follow Conventional Commits: `feat`, `fix`, `perf`, `refactor`, `style`,
-  `test`, `docs`, `chore`, `build`, `ci`, `revert`, with an optional scope, for example `feat(cli): add a command`. The
-  `commit-msg` hook and the PR lint workflow enforce the format.
+- Commit messages and pull request titles use the `type: description` format, with an optional scope, for example
+  `feat(cli): add a command`. The types are `feat`, `fix`, `perf`, `refactor`, `style`, `test`, `docs`, `chore`,
+  `build`, `ci` and `revert`. The [.githooks/commit-msg](.githooks/commit-msg) hook and the pull request lint workflow
+  ([.github/workflows/pr-lint.yml](.github/workflows/pr-lint.yml)) enforce the format.
 - Keep a pull request focused on one behavior, with its tests and docs.
 - Describe what you verified and how.
 
@@ -83,5 +73,13 @@ By participating in this project, you agree to abide by our Code of Conduct.
 
 ## Reporting issues
 
-Open an issue with the output of `elgato-keylight status --json`, the command you ran, what you expected and what
-happened. Do not include credentials or private network details you do not want public.
+Pick the template that matches the report and fill it in:
+
+- Bug: [.github/ISSUE_TEMPLATE/bug.md](.github/ISSUE_TEMPLATE/bug.md)
+- Documentation: [.github/ISSUE_TEMPLATE/docs.md](.github/ISSUE_TEMPLATE/docs.md)
+- Feature: [.github/ISSUE_TEMPLATE/feature.md](.github/ISSUE_TEMPLATE/feature.md)
+
+Include the exact command you ran, the full error output and your environment (operating system, shell and tool
+version), so the report can be reviewed without asking for more details.
+
+Do not include credentials or private network details that you do not want to make public.
