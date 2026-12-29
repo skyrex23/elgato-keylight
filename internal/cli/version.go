@@ -1,15 +1,17 @@
 package cli
 
 import (
+	"regexp"
 	"runtime/debug"
-	"strings"
 )
 
 // devVersion is the version of a build without a version stamp.
 const devVersion = "dev"
 
-// pseudoVersion starts every module version built from a commit without a tag.
-const pseudoVersion = "v0.0.0-"
+// pseudoVersionPattern matches the module versions that the go command builds
+// from a commit without a tag, such as v0.0.0-20260101000000-abc1234 or
+// v1.2.4-0.20260101000000-abc1234.
+var pseudoVersionPattern = regexp.MustCompile(`^v\d+\.\d+\.\d+-(0\.)?\d{14}-[0-9a-f]+(\+[0-9A-Za-z.-]+)?$`)
 
 // Version is the version stamped at build time with -ldflags -X. The release
 // build sets it to the tag; every other build resolves its version from the
@@ -60,5 +62,5 @@ func vcsRevision(info *debug.BuildInfo) string {
 // isPseudoVersion reports whether a module version was built from a commit
 // without a tag, such as v0.0.0-20260101000000-abc1234.
 func isPseudoVersion(version string) bool {
-	return strings.HasPrefix(version, pseudoVersion)
+	return pseudoVersionPattern.MatchString(version)
 }

@@ -70,10 +70,17 @@ func TestBuildVersionIsNeverEmpty(t *testing.T) {
 }
 
 func TestPseudoVersionIsRecognized(t *testing.T) {
-	if !isPseudoVersion("v0.0.0-20260101000000-abc1234") {
-		t.Error("isPseudoVersion() = false, want true")
+	for _, version := range []string{
+		"v0.0.0-20260101000000-abc1234",
+		"v0.0.0-20260101000000-abc1234+dirty",
+		"v1.2.4-0.20260101000000-abc1234",
+		"v1.2.4-0.20260101000000-abc1234+dirty",
+	} {
+		if !isPseudoVersion(version) {
+			t.Errorf("isPseudoVersion(%q) = false, want true", version)
+		}
 	}
-	for _, version := range []string{"v0.1.0", "(devel)", ""} {
+	for _, version := range []string{"v0.1.0", "v1.2.3-rc1", "(devel)", "", "1.2.3"} {
 		if isPseudoVersion(version) {
 			t.Errorf("isPseudoVersion(%q) = true, want false", version)
 		}
