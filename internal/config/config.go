@@ -42,6 +42,28 @@ func DefaultPath() (string, error) {
 	return filepath.Join(base, directoryName, fileName), nil
 }
 
+// DefaultPathFrom returns the configuration path for the given environment. A
+// nil environment means the process environment. The environment is read
+// only: a caller that replaces the process environment gets the path of that
+// environment and never the one of the process.
+func DefaultPathFrom(environment map[string]string) (string, error) {
+	if environment == nil {
+		return DefaultPath()
+	}
+	if path := environment[EnvironmentConfig]; path != "" {
+		return path, nil
+	}
+	base := environment["XDG_CONFIG_HOME"]
+	if base == "" {
+		home := environment["HOME"]
+		if home == "" {
+			return "", errors.New("neither XDG_CONFIG_HOME nor HOME is defined")
+		}
+		base = filepath.Join(home, ".config")
+	}
+	return filepath.Join(base, directoryName, fileName), nil
+}
+
 // Load reads and validates path. A missing file yields an empty configuration.
 func Load(path string) (Config, error) {
 	contents, err := os.ReadFile(path)

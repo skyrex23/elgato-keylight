@@ -92,7 +92,10 @@ func Run(args []string, stdout, stderr io.Writer, options ...Option) int {
 	}
 	inv, help, err := parseArgs(args)
 	if help {
-		_, _ = fmt.Fprintf(stdout, "%s\nVersion: %s\n", usageText, BuildVersion())
+		if _, err := fmt.Fprintf(stdout, "%s\nVersion: %s\n", usageText, BuildVersion()); err != nil {
+			_, _ = fmt.Fprintln(stderr, errorPrefix+err.Error())
+			return 1
+		}
 		return 0
 	}
 	if err != nil {
@@ -121,7 +124,7 @@ func configurationPath(deps *dependencies) (string, error) {
 	if path := deps.getenv(config.EnvironmentConfig); path != "" {
 		return path, nil
 	}
-	path, err := config.DefaultPath()
+	path, err := config.DefaultPathFrom(deps.environment)
 	if err != nil {
 		return "", err
 	}

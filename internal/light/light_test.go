@@ -196,6 +196,25 @@ func TestConversions(t *testing.T) {
 	}
 }
 
+func TestClientDoesNotFollowRedirects(t *testing.T) {
+	reached := false
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached = true
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"numberOfLights":1,"lights":[{"on":1,"brightness":10,"temperature":200}]}`))
+	}))
+	defer target.Close()
+	client, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusFound)
+	}), time.Second)
+	if _, err := client.Get(context.Background()); err == nil {
+		t.Fatal("Get() followed the redirect and read the state of the target")
+	}
+	if reached {
+		t.Error("the redirect target was contacted")
+	}
+}
+
 func TestRangeValidation(t *testing.T) {
 	for _, kelvin := range []int{2899, 7001} {
 		if _, err := light.KelvinToMired(kelvin); err == nil {

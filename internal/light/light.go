@@ -94,7 +94,16 @@ func New(host string, port int, timeout time.Duration) *Client {
 	return &Client{
 		host:     host,
 		endpoint: "http://" + address + "/elgato/lights",
-		http:     &http.Client{Timeout: timeout, Transport: newTransport()},
+		http: &http.Client{
+			Timeout:   timeout,
+			Transport: newTransport(),
+			// A light answers on its own address. Following a redirect would
+			// let whoever advertised it send the request to another host or
+			// port, so the answer is reported as it is.
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
 	}
 }
 

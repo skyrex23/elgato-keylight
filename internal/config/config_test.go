@@ -9,6 +9,38 @@ import (
 	"github.com/skyrex23/elgato-keylight/internal/config"
 )
 
+func TestDefaultPathFromUsesTheGivenEnvironment(t *testing.T) {
+	path, err := config.DefaultPathFrom(map[string]string{"XDG_CONFIG_HOME": "/tmp/base"})
+	if err != nil {
+		t.Fatalf("DefaultPathFrom() error = %v", err)
+	}
+	if !strings.HasPrefix(path, "/tmp/base/") {
+		t.Errorf("DefaultPathFrom() = %q, want a path under /tmp/base", path)
+	}
+	if !strings.HasSuffix(path, filepath.Join("elgato-keylight", "config.toml")) {
+		t.Errorf("DefaultPathFrom() = %q, want the configuration file name", path)
+	}
+}
+
+func TestDefaultPathFromPrefersTheConfigurationVariable(t *testing.T) {
+	path, err := config.DefaultPathFrom(map[string]string{
+		"ELGATO_KEYLIGHT_CONFIG": "/tmp/explicit.toml",
+		"XDG_CONFIG_HOME":        "/tmp/base",
+	})
+	if err != nil {
+		t.Fatalf("DefaultPathFrom() error = %v", err)
+	}
+	if path != "/tmp/explicit.toml" {
+		t.Errorf("DefaultPathFrom() = %q, want the explicit path", path)
+	}
+}
+
+func TestDefaultPathFromWithoutHomeFails(t *testing.T) {
+	if _, err := config.DefaultPathFrom(map[string]string{}); err == nil {
+		t.Error("DefaultPathFrom() = no error, want a failure without HOME")
+	}
+}
+
 func TestLoadValid(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	contents := "[[devices]]\nhost = \"192.0.2.10\"\nid = \"elgato-1\"\n" +

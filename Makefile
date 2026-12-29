@@ -32,6 +32,7 @@ help: ## List the available targets
 all: lint test build
 
 build:
+	@mkdir -p dist
 	CGO_ENABLED=0 go build -trimpath -ldflags '$(LDFLAGS)' -o dist/$(BINARY) $(PACKAGE)
 
 test:

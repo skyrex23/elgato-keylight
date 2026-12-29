@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -369,6 +370,39 @@ func TestHostPrecedence(t *testing.T) {
 	)
 	if got.code != 0 || !strings.Contains(got.stdout, "Brightness: 11%") {
 		t.Fatalf("flag host Run() = %+v", got)
+	}
+}
+
+func TestInjectedEnvironmentDoesNotReadTheProcessEnvironment(t *testing.T) {
+	path := writeConfig(t, "not = = toml\n")
+	t.Setenv("ELGATO_KEYLIGHT_CONFIG", path)
+	var stdout, stderr bytes.Buffer
+	code := cli.Run(
+		[]string{"--host", "127.0.0.1:9123"},
+		&stdout,
+		&stderr,
+		cli.WithDiscoverer(discovery.Func(func(context.Context) ([]discovery.Device, error) { return nil, nil })),
+		cli.WithEnvironment(map[string]string{"HOME": t.TempDir()}),
+	)
+	if strings.Contains(stderr.String(), path) {
+		t.Errorf("the process environment was read: %q", stderr.String())
+	}
+	if code == 0 {
+		t.Errorf("Run() = code 0, want a runtime failure: %q", stderr.String())
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) {
+	return 0, errors.New("the output cannot be written")
+}
+
+func TestHelpReportsAWriteError(t *testing.T) {
+	var stderr bytes.Buffer
+	code := cli.Run([]string{"--help"}, failingWriter{}, &stderr)
+	if code != 1 || !strings.Contains(stderr.String(), "the output cannot be written") {
+		t.Errorf("Run() = code %d, stderr %q", code, stderr.String())
 	}
 }
 
