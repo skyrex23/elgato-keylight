@@ -1,6 +1,12 @@
 BINARY  := elgato-keylight
 PACKAGE := ./cmd/elgato-keylight
-VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+# The version reaches the linker flags, where make expands it: a dollar sign is refused.
+ifndef VERSION
+VERSION := $(shell (git describe --tags --always --dirty 2>/dev/null || echo dev) | LC_ALL=C tr -cd '0-9A-Za-z.+-')
+endif
+ifneq (,$(findstring $$,$(value VERSION)))
+$(error the version must not contain a dollar sign)
+endif
 LDFLAGS := -s -w -X github.com/skyrex23/elgato-keylight/internal/cli.Version=$(VERSION)
 
 # Tool versions are pinned here, so every entry point uses the same ones.

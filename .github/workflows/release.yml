@@ -40,6 +40,10 @@ jobs:
           GOARCH: ${{ matrix.arch }}
         run: |
           version="${GITHUB_REF_NAME#v}"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9A-Za-z][0-9A-Za-z.+-]*$'; then
+            echo "the tag must be a plain version, refusing to build" >&2
+            exit 1
+          fi
           VERSION="${version}" make build
           name="elgato-keylight_${version}_linux_${GOARCH}"
           tar -C dist -czf "${name}.tar.gz" elgato-keylight
