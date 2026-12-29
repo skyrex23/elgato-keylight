@@ -381,6 +381,15 @@ func TestHelp(t *testing.T) {
 	}
 }
 
+func TestHelpShowsTheVersion(t *testing.T) {
+	for _, args := range [][]string{{"-h"}, {"--help"}, {"help"}} {
+		got := runCLI(t, args, nil, "", nil)
+		if got.code != 0 || !strings.Contains(got.stdout, "Version: ") {
+			t.Errorf("Run(%v) = %+v", args, got)
+		}
+	}
+}
+
 func TestHelpWithExtraArgumentsIsAUsageError(t *testing.T) {
 	for _, args := range [][]string{{"help", "extra"}, {"-h", "extra"}, {"--help", "extra"}} {
 		got := runCLI(t, args, nil, "", nil)

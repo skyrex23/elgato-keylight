@@ -17,9 +17,6 @@ import (
 
 const errorPrefix = "elgato-keylight: "
 
-// Version is replaced at release time with -ldflags -X.
-var Version = "dev"
-
 type dependencies struct {
 	discoverer  discovery.Discoverer
 	configPath  string
@@ -95,7 +92,7 @@ func Run(args []string, stdout, stderr io.Writer, options ...Option) int {
 	}
 	inv, help, err := parseArgs(args)
 	if help {
-		_, _ = io.WriteString(stdout, usageText)
+		_, _ = fmt.Fprintf(stdout, "%s\nVersion: %s\n", usageText, BuildVersion())
 		return 0
 	}
 	if err != nil {
