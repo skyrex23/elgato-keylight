@@ -3,6 +3,7 @@ node_modules/
 
 # Build output
 /dist/
+# `go build ./cmd/elgato-keylight` writes the binary to the repository root.
 /elgato-keylight
 
 # Coverage

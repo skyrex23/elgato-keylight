@@ -10,7 +10,7 @@
 	"scripts": {
 		"format": "prettier --write --ignore-unknown .",
 		"format:check": "prettier --check --ignore-unknown . && pnpm run format:check:ec",
-		"format:check:ec": "node -e \"process.env.EC_VERSION='v4.1.0';import('editorconfig-checker/dist/index.js')\""
+		"format:check:ec": "EC_VERSION=v4.1.0 editorconfig-checker"
 	},
 	"devDependencies": {
 		"editorconfig-checker": "7.0.0",
