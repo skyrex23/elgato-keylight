@@ -49,8 +49,10 @@ fmt:
 	pnpm format
 
 fmt-check:
-	@files="$$(gofmt -l .)"; if [ -n "$$files" ]; then echo "gofmt is needed for:"; echo "$$files"; exit 1; fi
-	@diff="$$($(GOLINES) --dry-run .)"; if [ -n "$$diff" ]; then echo "golines is needed for:"; echo "$$diff"; exit 1; fi
+	@files="$$(gofmt -l .)" || { echo "gofmt could not run" >&2; exit 1; }; \
+	if [ -n "$$files" ]; then echo "gofmt is needed for:"; echo "$$files"; exit 1; fi
+	@golines_out="$$($(GOLINES) --dry-run .)" || { echo "golines could not run" >&2; exit 1; }; \
+	if [ -n "$$golines_out" ]; then echo "golines is needed for:"; echo "$$golines_out"; exit 1; fi
 	@pnpm format:check
 
 lint: fmt-check vet
