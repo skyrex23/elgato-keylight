@@ -19,15 +19,15 @@ GOLINES := go run github.com/golangci/golines@$(GOLINES_VERSION) -m $(MAX_LINE_L
 
 help: ## List the available targets
 	@echo "Targets:"
-	@echo "  build      static binary in dist/$(BINARY)"
-	@echo "  test       go test ./..."
-	@echo "  race       go test -race ./..."
-	@echo "  vet        go vet ./..."
-	@echo "  fmt        format the code and the documentation"
-	@echo "  fmt-check  report the files that are not formatted"
-	@echo "  lint       fmt-check and vet"
-	@echo "  clean      remove the build output"
-	@echo "  all        lint, test and build"
+	@echo "  build      compile the static binary into dist/"
+	@echo "  test       run the test suite once"
+	@echo "  race       run the test suite with the race detector enabled"
+	@echo "  vet        report suspicious constructs in the Go code"
+	@echo "  fmt        rewrite the source and the documentation with the repository format"
+	@echo "  fmt-check  report the files that do not follow the repository format"
+	@echo "  lint       check the format of every file and report suspicious constructs"
+	@echo "  clean      remove the compiled binary and the build output"
+	@echo "  all        check, test and build"
 
 all: lint test build
 

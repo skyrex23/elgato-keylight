@@ -65,11 +65,11 @@ The rules come from [.editorconfig](.editorconfig), [.prettierrc.json](.prettier
 - Keep a pull request focused on one behavior, with its tests and docs.
 - Describe what you verified and how.
 
-## Code of Conduct
+## Code of conduct
 
-Please note that we have a Code of Conduct in place. We expect all contributors to adhere to it.
+Please note that we have a code of conduct in place. We expect all contributors to adhere to it.
 
-By participating in this project, you agree to abide by our Code of Conduct.
+By participating in this project, you agree to abide by our code of conduct.
 
 ## Reporting issues
 
