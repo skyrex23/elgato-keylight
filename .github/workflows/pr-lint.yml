@@ -7,6 +7,13 @@ on:
     # Types: https://help.github.com/en/actions/reference/events-that-trigger-workflows#pull-request-event-pull_request
     types: [opened, edited, reopened, synchronize]
 
+# The action reads the pull request title from the event payload and, with
+# `on-failed-regex-create-review` disabled, it makes no API call at all. The
+# scope below covers the read path of the action; enabling that input would
+# need `pull-requests: write` to create, update or dismiss the review.
+permissions:
+  pull-requests: read
+
 jobs:
   pr-lint:
     name: PR Lint
