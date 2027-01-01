@@ -29,6 +29,7 @@ var commands = []commandSpec{
 	{name: "on", handler: runDeviceCommand},
 	{name: "off", handler: runDeviceCommand},
 	{name: "toggle", handler: runDeviceCommand},
+	{name: "list", handler: runList},
 }
 
 func knownCommand(name string) bool {
@@ -88,6 +89,11 @@ func allDevices(
 	return discovery.Merge(cfg, found), nil
 }
 
+// errNoLights is the message of an empty discovery. The commands that need
+// one light and the command that lists them report it, so the message has a
+// single source.
+var errNoLights = errors.New("no lights found; use --device NAME|ID|HOST to select a device")
+
 func resolveDevice(
 	ctx context.Context,
 	inv invocation,
@@ -102,7 +108,7 @@ func resolveDevice(
 		return devices[0], nil
 	}
 	if len(devices) == 0 {
-		return discovery.Device{}, errors.New("no lights found; use --device NAME|ID|HOST to select a device")
+		return discovery.Device{}, errNoLights
 	}
 	if selection := deviceSelection(inv, deps); selection != "" {
 		return selectDevice(devices, selection)
@@ -244,4 +250,81 @@ func writeStatus(writer io.Writer, status DeviceStatus, asJSON bool) error {
 	_, err := fmt.Fprintf(writer, "Power: %s | Brightness: %d%% | Color temperature: %d K\n",
 		power, status.Brightness, light.DisplayKelvin(status.Temperature))
 	return err
+}
+
+// runList prints every known light, or only the selected one when a selection
+// narrows the list.
+func runList(
+	ctx context.Context,
+	inv invocation,
+	cfg config.Config,
+	deps *dependencies,
+	stdout io.Writer,
+) error {
+	devices, err := allDevices(ctx, inv, cfg, deps)
+	if err != nil {
+		return err
+	}
+	if len(devices) == 0 {
+		return errNoLights
+	}
+	if selection := deviceSelection(inv, deps); selection != "" && directAddress(inv, deps) == "" {
+		// An explicit selection narrows the list to that light; without one
+		// every known light stays listed. A direct address already names the
+		// one light that is listed.
+		device, err := selectDevice(devices, selection)
+		if err != nil {
+			return err
+		}
+		devices = []discovery.Device{device}
+	}
+	discovery.Sort(devices)
+	statuses := make([]DeviceStatus, len(devices))
+	for i, device := range devices {
+		status, _, readErr := readDevice(ctx, device, inv)
+		if readErr == nil {
+			statuses[i] = status
+		} else {
+			statuses[i] = unavailableStatus(device)
+		}
+	}
+	if inv.json {
+		encoder := json.NewEncoder(stdout)
+		encoder.SetEscapeHTML(false)
+		return encoder.Encode(statuses)
+	}
+	return writeDeviceTable(stdout, statuses)
+}
+
+// writeDeviceTable prints one row per light with aligned columns.
+func writeDeviceTable(writer io.Writer, statuses []DeviceStatus) error {
+	rows := make([][5]string, 0, len(statuses)+1)
+	rows = append(rows, [5]string{"NAME", "HOST", "POWER", "BRIGHTNESS", "TEMPERATURE"})
+	for _, status := range statuses {
+		power := "on"
+		brightness := strconv.Itoa(status.Brightness) + "%"
+		temperature := strconv.Itoa(light.DisplayKelvin(status.Temperature)) + " K"
+		if !status.On {
+			power = "off"
+		}
+		if !status.Reachable {
+			power, brightness, temperature = "unavailable", "-", "-"
+		}
+		rows = append(rows, [5]string{status.Name, status.Host, power, brightness, temperature})
+	}
+	widths := [4]int{}
+	for _, row := range rows {
+		for column := range widths {
+			if len(row[column]) > widths[column] {
+				widths[column] = len(row[column])
+			}
+		}
+	}
+	for _, row := range rows {
+		if _, err := fmt.Fprintf(writer, "%-*s  %-*s  %-*s  %-*s  %s\n",
+			widths[0], row[0], widths[1], row[1], widths[2], row[2], widths[3], row[3], row[4]); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -61,6 +61,7 @@ Commands:
   on         Turn the selected light on
   off        Turn the selected light off
   toggle     Toggle the selected light's power
+  list       List every light, or only the selected one
 
 Flags:
   --host ADDRESS       Use a light directly, without discovery

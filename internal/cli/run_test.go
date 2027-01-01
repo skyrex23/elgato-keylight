@@ -350,6 +350,51 @@ func TestRun(t *testing.T) {
 			)
 		}
 	})
+	t.Run("the list command prints every light", func(t *testing.T) {
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		device := deviceOf(server, "one", "Desk")
+		got := runCLI(t, []string{"list"}, []discovery.Device{device}, "", nil)
+		want := "NAME  HOST       POWER  BRIGHTNESS  TEMPERATURE\n" +
+			"Desk  127.0.0.1  on     50%         4500 K\n"
+		if got.code != 0 || got.stdout != want || got.stderr != "" {
+			t.Fatalf("Run() = code %d, stdout %q, stderr %q; want code 0 and stdout %q",
+				got.code, got.stdout, got.stderr, want)
+		}
+	})
+	t.Run("the list command as JSON", func(t *testing.T) {
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		device := deviceOf(server, "one", "Desk")
+		got := runCLI(t, []string{"list", "--json"}, []discovery.Device{device}, "", nil)
+		want := fmt.Sprintf(
+			"[{\"id\":\"one\",\"name\":\"Desk\",\"host\":%q,\"port\":%d,"+
+				"\"on\":true,\"brightness\":50,\"temperature\":222,\"reachable\":true}]\n",
+			device.Host, device.Port,
+		)
+		if got.code != 0 || got.stdout != want || got.stderr != "" {
+			t.Fatalf("Run() = code %d, stdout %q, stderr %q; want code 0 and stdout %q",
+				got.code, got.stdout, got.stderr, want)
+		}
+	})
+	t.Run("the list command without a light exits with 1", func(t *testing.T) {
+		got := runCLI(t, []string{"list"}, nil, "", nil)
+		want := "elgato-keylight: no lights found; use --device NAME|ID|HOST to select a device\n"
+		if got.code != 1 || got.stdout != "" || got.stderr != want {
+			t.Fatalf("Run() = code %d, stdout %q, stderr %q; want code 1 and stderr %q",
+				got.code, got.stdout, got.stderr, want)
+		}
+	})
+	t.Run("the list command narrows the list to the selected light", func(t *testing.T) {
+		one := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		two := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 20, Temperature: 344})
+		devices := []discovery.Device{deviceOf(one, "one", "Desk"), deviceOf(two, "two", "Studio")}
+		got := runCLI(t, []string{"list", "--device", "two"}, devices, "", nil)
+		want := "NAME    HOST       POWER  BRIGHTNESS  TEMPERATURE\n" +
+			"Studio  127.0.0.1  off    20%         2900 K\n"
+		if got.code != 0 || got.stdout != want || got.stderr != "" {
+			t.Fatalf("Run() = code %d, stdout %q, stderr %q; want code 0 and stdout %q",
+				got.code, got.stdout, got.stderr, want)
+		}
+	})
 	t.Run("a failed write exits with 1", func(t *testing.T) {
 		failing := newWriteFailingLight(
 			t,
