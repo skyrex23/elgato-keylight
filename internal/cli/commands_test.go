@@ -1,0 +1,622 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/skyrex23/elgato-keylight/internal/config"
+	"github.com/skyrex23/elgato-keylight/internal/discovery"
+	"github.com/skyrex23/elgato-keylight/internal/light"
+	"github.com/skyrex23/elgato-keylight/internal/testutil"
+)
+
+// failingDiscoverer is a discovery scan that never answers.
+func failingDiscoverer() discovery.Discoverer {
+	return discovery.Func(func(context.Context) ([]discovery.Device, error) {
+		return nil, fmt.Errorf("no answers")
+	})
+}
+
+// discovering returns a discoverer that always finds the given devices.
+func discovering(devices ...discovery.Device) discovery.Discoverer {
+	return discovery.Func(func(context.Context) ([]discovery.Device, error) {
+		return append([]discovery.Device(nil), devices...), nil
+	})
+}
+
+func TestKnownCommand(t *testing.T) {
+	tests := []struct {
+		name    string
+		command string
+		want    bool
+	}{
+		{name: "the status command", command: "status", want: true},
+		{name: "an unknown command", command: "wat", want: false},
+		{name: "an empty command", command: "", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := knownCommand(tt.command); got != tt.want {
+				t.Errorf("knownCommand(%q) = %t, want %t", tt.command, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestExecute(t *testing.T) {
+	t.Run("the handler of the selected command runs", func(t *testing.T) {
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		deps := dependencies{discoverer: failingDiscoverer()}
+		inv := invocation{
+			command: "status", host: server.Address(), hostSet: true, timeout: 2 * time.Second,
+		}
+		var stdout bytes.Buffer
+		err := execute(t.Context(), inv, config.Config{}, &deps, &stdout)
+		if err != nil {
+			t.Fatalf("execute() error = %v", err)
+		}
+		want := "Power: on | Brightness: 50% | Color temperature: 4500 K\n"
+		if stdout.String() != want {
+			t.Errorf("execute() stdout = %q, want %q", stdout.String(), want)
+		}
+	})
+	t.Run("an unknown command is rejected", func(t *testing.T) {
+		deps := dependencies{discoverer: failingDiscoverer()}
+		var stdout bytes.Buffer
+		err := execute(t.Context(), invocation{command: "wat"}, config.Config{}, &deps, &stdout)
+		if err == nil {
+			t.Fatal("execute() error = nil, want an error")
+		}
+		want := "unknown command \"wat\""
+		if err.Error() != want {
+			t.Errorf("execute() error = %q, want %q", err, want)
+		}
+		if stdout.Len() != 0 {
+			t.Errorf("execute() stdout = %q, want no output", stdout.String())
+		}
+	})
+}
+
+func TestDirectAddress(t *testing.T) {
+	tests := []struct {
+		name string
+		inv  invocation
+		env  map[string]string
+		want string
+	}{
+		{
+			name: "the flag wins over the environment",
+			inv:  invocation{host: "10.0.0.1:9123", hostSet: true},
+			env:  map[string]string{"ELGATO_KEYLIGHT_HOST": "10.0.0.2:9123"},
+			want: "10.0.0.1:9123",
+		},
+		{
+			name: "the environment is used without the flag",
+			env:  map[string]string{"ELGATO_KEYLIGHT_HOST": "10.0.0.2:9123"},
+			want: "10.0.0.2:9123",
+		},
+		{
+			name: "without both there is no address",
+			want: "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			deps := dependencies{environment: tt.env}
+			if got := directAddress(tt.inv, &deps); got != tt.want {
+				t.Errorf("directAddress() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestDeviceSelection(t *testing.T) {
+	tests := []struct {
+		name string
+		inv  invocation
+		env  map[string]string
+		want string
+	}{
+		{
+			name: "the flag wins over the environment",
+			inv:  invocation{device: "id-one", deviceSet: true},
+			env:  map[string]string{"ELGATO_KEYLIGHT_DEVICE": "id-two"},
+			want: "id-one",
+		},
+		{
+			name: "the environment is used without the flag",
+			env:  map[string]string{"ELGATO_KEYLIGHT_DEVICE": "id-two"},
+			want: "id-two",
+		},
+		{
+			name: "without both there is no selection",
+			want: "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			deps := dependencies{environment: tt.env}
+			if got := deviceSelection(tt.inv, &deps); got != tt.want {
+				t.Errorf("deviceSelection() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAllDevices(t *testing.T) {
+	t.Run("a direct address", func(t *testing.T) {
+		deps := dependencies{discoverer: failingDiscoverer()}
+		inv := invocation{host: "127.0.0.1:9123", hostSet: true}
+		devices, err := allDevices(t.Context(), inv, config.Config{}, &deps)
+		if err != nil {
+			t.Fatalf("allDevices() error = %v", err)
+		}
+		if len(devices) != 1 || devices[0].Host != "127.0.0.1" || devices[0].Port != 9123 {
+			t.Errorf("allDevices() = %+v, want the direct device", devices)
+		}
+	})
+	t.Run("an unusable direct address", func(t *testing.T) {
+		deps := dependencies{discoverer: failingDiscoverer()}
+		inv := invocation{host: "http://127.0.0.1", hostSet: true}
+		_, err := allDevices(t.Context(), inv, config.Config{}, &deps)
+		if err == nil {
+			t.Fatal("allDevices() error = nil, want an error")
+		}
+		want := "invalid host \"http://127.0.0.1\""
+		if err.Error() != want {
+			t.Errorf("allDevices() error = %q, want %q", err, want)
+		}
+	})
+	t.Run("a discovered device", func(t *testing.T) {
+		device := discovery.Device{ID: "one", Name: "Desk", Host: "127.0.0.1", Port: 9123}
+		deps := dependencies{discoverer: discovering(device)}
+		devices, err := allDevices(t.Context(), invocation{}, config.Config{}, &deps)
+		if err != nil {
+			t.Fatalf("allDevices() error = %v", err)
+		}
+		if len(devices) != 1 || devices[0] != device {
+			t.Errorf("allDevices() = %+v, want %+v", devices, device)
+		}
+	})
+	t.Run("a failing discovery with a configured light", func(t *testing.T) {
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		cfg := config.Config{Devices: []config.Device{{Host: server.Address()}}}
+		deps := dependencies{discoverer: failingDiscoverer()}
+		devices, err := allDevices(t.Context(), invocation{}, cfg, &deps)
+		if err != nil {
+			t.Fatalf("allDevices() error = %v", err)
+		}
+		if len(devices) != 1 || devices[0].Host != server.Host() || devices[0].Port != server.Port() {
+			t.Fatalf("allDevices() = %+v, want the configured light", devices)
+		}
+		state, err := light.New(devices[0].Host, devices[0].Port, time.Second).Get(t.Context())
+		if err != nil {
+			t.Fatalf("the configured light is not reachable: %v", err)
+		}
+		if state.Brightness != 50 {
+			t.Errorf("the configured light reports %+v, want brightness 50", state)
+		}
+	})
+	t.Run("a failing discovery without a configured light", func(t *testing.T) {
+		deps := dependencies{discoverer: failingDiscoverer()}
+		_, err := allDevices(t.Context(), invocation{}, config.Config{}, &deps)
+		if err == nil {
+			t.Fatal("allDevices() error = nil, want an error")
+		}
+		want := "discovery: no answers"
+		if err.Error() != want {
+			t.Errorf("allDevices() error = %q, want %q", err, want)
+		}
+	})
+}
+
+func TestResolveDevice(t *testing.T) {
+	one := discovery.Device{ID: "id-one", Name: "Desk", Host: "127.0.0.1", Port: 9123}
+	two := discovery.Device{ID: "id-two", Name: "Studio", Host: "127.0.0.2", Port: 9123}
+	three := discovery.Device{ID: "id-three", Name: "Spare", Host: "127.0.0.3", Port: 9123}
+	tests := []struct {
+		name          string
+		devices       []discovery.Device
+		inv           invocation
+		env           map[string]string
+		failDiscovery bool
+		want          discovery.Device
+		wantErr       string
+	}{
+		{
+			name:    "one device",
+			devices: []discovery.Device{one},
+			want:    one,
+		},
+		{
+			name:    "a selection by id",
+			devices: []discovery.Device{one, two},
+			inv:     invocation{device: "id-two", deviceSet: true},
+			want:    two,
+		},
+		{
+			name:    "a selection by name",
+			devices: []discovery.Device{one, two},
+			inv:     invocation{device: "sTuDiO", deviceSet: true},
+			want:    two,
+		},
+		{
+			name:    "a selection by host",
+			devices: []discovery.Device{one, two, three},
+			inv:     invocation{device: "127.0.0.3:9123", deviceSet: true},
+			want:    three,
+		},
+		{
+			name:    "a selection of the environment",
+			devices: []discovery.Device{one, two},
+			env:     map[string]string{"ELGATO_KEYLIGHT_DEVICE": "id-two"},
+			want:    two,
+		},
+		{
+			name:    "the flag wins over the environment",
+			devices: []discovery.Device{one, two, three},
+			inv:     invocation{device: "id-three", deviceSet: true},
+			env:     map[string]string{"ELGATO_KEYLIGHT_DEVICE": "id-two"},
+			want:    three,
+		},
+		{
+			name:    "a direct address",
+			devices: []discovery.Device{one, two},
+			inv:     invocation{host: "127.0.0.1:9123", hostSet: true},
+			want:    discovery.Device{ID: "127.0.0.1:9123", Name: "127.0.0.1", Host: "127.0.0.1", Port: 9123},
+		},
+		{
+			name:    "an ambiguous discovery",
+			devices: []discovery.Device{one, two},
+			wantErr: "multiple lights found (Desk, Studio); use --device NAME|ID|HOST to select one",
+		},
+		{
+			name:    "an unknown selection",
+			devices: []discovery.Device{one, two, three},
+			inv:     invocation{device: "missing", deviceSet: true},
+			wantErr: "device \"missing\" not found; available devices: Desk, Spare, Studio; " +
+				"use --device NAME|ID|HOST",
+		},
+		{
+			name:    "no lights found",
+			devices: nil,
+			wantErr: "no lights found; use --device NAME|ID|HOST to select a device",
+		},
+		{
+			name:          "a failing discovery",
+			devices:       nil,
+			failDiscovery: true,
+			wantErr:       "discovery: no answers",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			deps := dependencies{discoverer: discovering(tt.devices...), environment: tt.env}
+			if tt.failDiscovery {
+				deps.discoverer = failingDiscoverer()
+			}
+			got, err := resolveDevice(t.Context(), tt.inv, config.Config{}, &deps)
+			if tt.wantErr != "" {
+				if err == nil {
+					t.Fatalf("resolveDevice() error = nil, want %q", tt.wantErr)
+				}
+				if err.Error() != tt.wantErr {
+					t.Errorf("resolveDevice() error = %q, want %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("resolveDevice() error = %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("resolveDevice() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSelectDevice(t *testing.T) {
+	one := discovery.Device{ID: "id-one", Name: "Desk", Host: "127.0.0.1", Port: 9123}
+	two := discovery.Device{ID: "id-two", Name: "Studio", Host: "127.0.0.2", Port: 9123}
+	twin := discovery.Device{ID: "id-three", Name: "Desk", Host: "127.0.0.3", Port: 9123}
+	tests := []struct {
+		name      string
+		devices   []discovery.Device
+		selection string
+		want      discovery.Device
+		wantErr   string
+	}{
+		{
+			name:      "a selection that names one device",
+			devices:   []discovery.Device{one, two},
+			selection: "id-two",
+			want:      two,
+		},
+		{
+			name:      "a selection that names several devices",
+			devices:   []discovery.Device{one, twin},
+			selection: "desk",
+			wantErr:   "selection \"desk\" matches multiple lights (Desk, Desk); use --device NAME|ID|HOST to select one",
+		},
+		{
+			name:      "a selection that names none",
+			devices:   []discovery.Device{one, two},
+			selection: "missing",
+			wantErr: "device \"missing\" not found; available devices: Desk, Studio; " +
+				"use --device NAME|ID|HOST",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := selectDevice(tt.devices, tt.selection)
+			if tt.wantErr != "" {
+				if err == nil {
+					t.Fatalf("selectDevice() error = nil, want %q", tt.wantErr)
+				}
+				if err.Error() != tt.wantErr {
+					t.Errorf("selectDevice() error = %q, want %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("selectDevice() error = %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("selectDevice() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMatchingDevices(t *testing.T) {
+	one := discovery.Device{ID: "id-one", Name: "Desk", Host: "127.0.0.1", Port: 9123}
+	two := discovery.Device{ID: "id-two", Name: "Studio", Host: "127.0.0.2", Port: 9123}
+	tests := []struct {
+		name      string
+		devices   []discovery.Device
+		selection string
+		want      []discovery.Device
+	}{
+		{
+			name:      "a match by id",
+			devices:   []discovery.Device{one, two},
+			selection: "id-two",
+			want:      []discovery.Device{two},
+		},
+		{
+			name:      "a match by name",
+			devices:   []discovery.Device{one, two},
+			selection: "Desk",
+			want:      []discovery.Device{one},
+		},
+		{
+			name:      "a match ignores the case",
+			devices:   []discovery.Device{one, two},
+			selection: "dEsK",
+			want:      []discovery.Device{one},
+		},
+		{
+			name:      "a match by host",
+			devices:   []discovery.Device{one, two},
+			selection: "127.0.0.1",
+			want:      []discovery.Device{one},
+		},
+		{
+			name:      "a match by host and port",
+			devices:   []discovery.Device{one, two},
+			selection: "127.0.0.2:9123",
+			want:      []discovery.Device{two},
+		},
+		{
+			name:      "no match",
+			devices:   []discovery.Device{one, two},
+			selection: "missing",
+			want:      nil,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := matchingDevices(tt.devices, tt.selection)
+			if len(got) != len(tt.want) {
+				t.Fatalf("matchingDevices() = %+v, want %+v", got, tt.want)
+			}
+			for index, device := range got {
+				if device != tt.want[index] {
+					t.Errorf("matchingDevices() = %+v, want %+v", got, tt.want)
+				}
+			}
+		})
+	}
+}
+
+func TestDeviceNames(t *testing.T) {
+	tests := []struct {
+		name    string
+		devices []discovery.Device
+		want    string
+	}{
+		{
+			name: "several devices",
+			devices: []discovery.Device{
+				{ID: "id-one", Name: "Desk", Host: "127.0.0.1", Port: 9123},
+				{ID: "id-two", Name: "Studio", Host: "127.0.0.2", Port: 9123},
+			},
+			want: "Desk, Studio",
+		},
+		{
+			name:    "one device",
+			devices: []discovery.Device{{ID: "id-one", Name: "Desk", Host: "127.0.0.1", Port: 9123}},
+			want:    "Desk",
+		},
+		{
+			name: "no device",
+			want: "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := deviceNames(tt.devices); got != tt.want {
+				t.Errorf("deviceNames() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestUnavailableStatus(t *testing.T) {
+	device := discovery.Device{ID: "id-one", Name: "Desk", Host: "127.0.0.1", Port: 9123}
+	want := DeviceStatus{ID: "id-one", Name: "Desk", Host: "127.0.0.1", Port: 9123}
+	if got := unavailableStatus(device); got != want {
+		t.Errorf("unavailableStatus() = %+v, want %+v", got, want)
+	}
+}
+
+func TestReadDevice(t *testing.T) {
+	t.Run("a light that answers", func(t *testing.T) {
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 65, Temperature: 222})
+		device := deviceOf(server, "one", "Desk")
+		got, err := readDevice(t.Context(), device, invocation{timeout: 2 * time.Second})
+		if err != nil {
+			t.Fatalf("readDevice() error = %v", err)
+		}
+		want := DeviceStatus{
+			ID: "one", Name: "Desk", Host: device.Host, Port: device.Port,
+			On: true, Brightness: 65, Temperature: 222, Reachable: true,
+		}
+		if got != want {
+			t.Errorf("readDevice() = %+v, want %+v", got, want)
+		}
+	})
+	t.Run("a light that cannot be read", func(t *testing.T) {
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 65, Temperature: 222})
+		server.SetStatus(500)
+		device := deviceOf(server, "one", "Desk")
+		got, err := readDevice(t.Context(), device, invocation{timeout: 2 * time.Second})
+		if err == nil {
+			t.Fatal("readDevice() error = nil, want an error")
+		}
+		want := fmt.Sprintf(
+			"%s: GET lights: unexpected HTTP status 500 Internal Server Error", device.Host,
+		)
+		if err.Error() != want {
+			t.Errorf("readDevice() error = %q, want %q", err, want)
+		}
+		unreachable := DeviceStatus{ID: "one", Name: "Desk", Host: device.Host, Port: device.Port}
+		if got != unreachable {
+			t.Errorf("readDevice() = %+v, want %+v", got, unreachable)
+		}
+	})
+}
+
+func TestRunStatus(t *testing.T) {
+	t.Run("the command reads the selected light", func(t *testing.T) {
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		device := deviceOf(server, "one", "Desk")
+		deps := dependencies{discoverer: discovering(device)}
+		var stdout bytes.Buffer
+		err := runStatus(t.Context(), invocation{timeout: 2 * time.Second}, config.Config{}, &deps, &stdout)
+		if err != nil {
+			t.Fatalf("runStatus() error = %v", err)
+		}
+		want := "Power: on | Brightness: 50% | Color temperature: 4500 K\n"
+		if stdout.String() != want {
+			t.Errorf("runStatus() stdout = %q, want %q", stdout.String(), want)
+		}
+	})
+	t.Run("the command reports a light that cannot be read", func(t *testing.T) {
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		server.SetStatus(500)
+		device := deviceOf(server, "one", "Desk")
+		deps := dependencies{discoverer: discovering(device)}
+		var stdout bytes.Buffer
+		err := runStatus(t.Context(), invocation{timeout: 2 * time.Second}, config.Config{}, &deps, &stdout)
+		if err == nil {
+			t.Fatal("runStatus() error = nil, want an error")
+		}
+		want := fmt.Sprintf(
+			"%s: GET lights: unexpected HTTP status 500 Internal Server Error", device.Host,
+		)
+		if err.Error() != want {
+			t.Errorf("runStatus() error = %q, want %q", err, want)
+		}
+		if stdout.Len() != 0 {
+			t.Errorf("runStatus() stdout = %q, want no output", stdout.String())
+		}
+	})
+	t.Run("the command fails without a light", func(t *testing.T) {
+		deps := dependencies{discoverer: discovering()}
+		var stdout bytes.Buffer
+		err := runStatus(t.Context(), invocation{timeout: 2 * time.Second}, config.Config{}, &deps, &stdout)
+		if err == nil {
+			t.Fatal("runStatus() error = nil, want an error")
+		}
+		want := "no lights found; use --device NAME|ID|HOST to select a device"
+		if err.Error() != want {
+			t.Errorf("runStatus() error = %q, want %q", err, want)
+		}
+	})
+}
+
+func TestWriteStatus(t *testing.T) {
+	t.Run("the text output of a light that is on", func(t *testing.T) {
+		var stdout bytes.Buffer
+		status := DeviceStatus{
+			ID: "one", Name: "Desk", Host: "127.0.0.1", Port: 9123,
+			On: true, Brightness: 65, Temperature: 222, Reachable: true,
+		}
+		if err := writeStatus(&stdout, status, false); err != nil {
+			t.Fatalf("writeStatus() error = %v", err)
+		}
+		want := "Power: on | Brightness: 65% | Color temperature: 4500 K\n"
+		if stdout.String() != want {
+			t.Errorf("writeStatus() = %q, want %q", stdout.String(), want)
+		}
+	})
+	t.Run("the text output of a light that is off", func(t *testing.T) {
+		var stdout bytes.Buffer
+		status := DeviceStatus{
+			ID: "one", Name: "Desk", Host: "127.0.0.1", Port: 9123,
+			On: false, Brightness: 20, Temperature: 344, Reachable: true,
+		}
+		if err := writeStatus(&stdout, status, false); err != nil {
+			t.Fatalf("writeStatus() error = %v", err)
+		}
+		want := "Power: off | Brightness: 20% | Color temperature: 2900 K\n"
+		if stdout.String() != want {
+			t.Errorf("writeStatus() = %q, want %q", stdout.String(), want)
+		}
+	})
+	t.Run("the JSON output", func(t *testing.T) {
+		var stdout bytes.Buffer
+		status := DeviceStatus{
+			ID: "one", Name: "Desk", Host: "127.0.0.1", Port: 9123,
+			On: true, Brightness: 65, Temperature: 222, Reachable: true,
+		}
+		if err := writeStatus(&stdout, status, true); err != nil {
+			t.Fatalf("writeStatus() error = %v", err)
+		}
+		want := "{\"id\":\"one\",\"name\":\"Desk\",\"host\":\"127.0.0.1\",\"port\":9123," +
+			"\"on\":true,\"brightness\":65,\"temperature\":222,\"reachable\":true}\n"
+		if stdout.String() != want {
+			t.Errorf("writeStatus() = %q, want %q", stdout.String(), want)
+		}
+	})
+	t.Run("the text output that cannot be written", func(t *testing.T) {
+		err := writeStatus(failingWriter{}, DeviceStatus{}, false)
+		if err == nil {
+			t.Fatal("writeStatus() error = nil, want an error")
+		}
+		want := "the output cannot be written"
+		if err.Error() != want {
+			t.Errorf("writeStatus() error = %q, want %q", err, want)
+		}
+	})
+	t.Run("the JSON output that cannot be written", func(t *testing.T) {
+		err := writeStatus(failingWriter{}, DeviceStatus{}, true)
+		if err == nil {
+			t.Fatal("writeStatus() error = nil, want an error")
+		}
+	})
+}

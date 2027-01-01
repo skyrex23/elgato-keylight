@@ -1,24 +1,150 @@
-# 🔥 REPOSITORY TITLE 🔥
+# elgato-keylight
 
-### Table of contents
+Show the state of Elgato Key Light devices on your local network from the command line, with automatic discovery and
+support for several lights.
 
-- [Introduction](#introduction)
-- [Contributing](#contributing)
-- [License](#license)
+- One static Go binary, no runtime or interpreter.
+- Zero configuration for a single light: lights are found with mDNS.
+- Several lights: select by name, hardware id or address.
 
-## Introduction
+## Requirements
 
-Oops, I forgot it... 😅
+- Linux.
+- An Elgato Key Light on the same network, already set up and reachable from the host.
+- To build from source: Go 1.25 or newer.
 
-## Contributing
+## Install
 
-We welcome contributions to this repository! If you have a new feature, a bug fix or any improvements to existing code,
-please follow our [contribution guidelines](./CONTRIBUTING.md)
+### From a release
 
-We appreciate your help in making this resource more valuable for others! 🙂
+Download `elgato-keylight_<version>_linux_<arch>.tar.gz` for your architecture (`amd64` or `arm64`) from the
+repository's releases, check it against the checksum published next to it, and put the binary in your `PATH`:
+
+```bash
+tar -xzf elgato-keylight_0.1.0_linux_amd64.tar.gz
+install -Dm755 elgato-keylight ~/.local/bin/elgato-keylight
+```
+
+### With Go
+
+```bash
+go install github.com/skyrex23/elgato-keylight/cmd/elgato-keylight@latest
+```
+
+### From source
+
+```bash
+git clone https://github.com/skyrex23/elgato-keylight.git
+cd elgato-keylight
+make build # dist/elgato-keylight
+```
+
+## Quick start
+
+```bash
+elgato-keylight status # power, brightness and color temperature
+```
+
+The status command prints one line:
+
+```text
+Power: on | Brightness: 50% | Color temperature: 4500 K
+```
+
+## Usage
+
+`elgato-keylight --help` is the source of truth for the commands and the flags: it prints every option the binary
+accepts, so it always matches the version you have installed. The same list lives in the command parser, in
+[internal/cli](internal/cli).
+
+Flags can go before or after the command, in both `--flag value` and `--flag=value` forms.
+
+### Environment variables
+
+| Variable                 | Meaning                        |
+| ------------------------ | ------------------------------ |
+| `ELGATO_KEYLIGHT_HOST`   | Same as `--host`               |
+| `ELGATO_KEYLIGHT_DEVICE` | Same as `--device`             |
+| `ELGATO_KEYLIGHT_CONFIG` | Path to the configuration file |
+
+A flag wins over the environment variable.
+
+### Selecting a light
+
+1. `--host` or `ELGATO_KEYLIGHT_HOST`.
+2. `--device` or `ELGATO_KEYLIGHT_DEVICE`: mDNS name, hardware id or address, case-insensitive.
+3. The only light found.
+
+With several lights and no selection, the command fails and lists the candidates.
+
+### Exit codes
+
+| Code | Meaning                                                                                              |
+| ---- | ---------------------------------------------------------------------------------------------------- |
+| 0    | Success                                                                                              |
+| 1    | Runtime failure: the light is unreachable, none was found, or several were found without a selection |
+| 2    | Usage error: unknown command or flag, missing value, or a value out of range                         |
+
+Errors go to stderr, prefixed with `elgato-keylight: `.
+
+### JSON output
+
+`--json` prints the same data as JSON: one object for a single light.
+
+```json
+{
+  "id": "02:1A:2B:3C:4D:5E",
+  "name": "Elgato Key Light MK 2 4259",
+  "host": "192.0.2.50",
+  "port": 9123,
+  "on": true,
+  "brightness": 50,
+  "temperature": 222,
+  "reachable": true
+}
+```
+
+`temperature` is in mireds (143 is 7000 K, 344 is 2900 K).
+
+## Configuration
+
+The configuration file is optional. It lives at `$XDG_CONFIG_HOME/elgato-keylight/config.toml`
+(`~/.config/elgato-keylight/config.toml`), or where `ELGATO_KEYLIGHT_CONFIG` points.
+
+```toml
+# mDNS hardware id: the light keeps working when its IP changes
+[[devices]]
+id = "02:1A:2B:3C:4D:5E"
+
+# Pin an address when mDNS is not available on the network
+[[devices]]
+host = "192.0.2.50"
+```
+
+- A device entry needs `id`, `host`, or both.
+- A missing file is not an error; an invalid one is reported with its path and the problem.
+
+## How it works
+
+- **Discovery:** an mDNS query for `_elg._tcp.local.` (up to three attempts, at most 3 s). Lights answer with their
+  name, address, port and hardware id.
+- **Control:** HTTP `GET http://<host>:9123/elgato/lights` reads the state of a light.
+
+## Troubleshooting
+
+| Symptom                  | What to check                                                                                                                                 |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `no lights found`        | The light is on the same network and powered; mDNS (UDP 5353) is not blocked. Use `--host <ip>` or pin the address in the configuration file. |
+| `multiple lights found`  | Select one with `--device`.                                                                                                                   |
+| The light does not react | Increase `--timeout`; check that TCP port 9123 is reachable with `curl http://<ip>:9123/elgato/lights`.                                       |
+
+## Development
+
+The [Makefile](Makefile) is the entry point for every task: run `make help` to list the available targets.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, the formatting rules and the checks a pull request goes
+through.
 
 ## License
 
-This repository is licensed under the [MIT License](./LICENSE).
-
-Feel free to use, modify and distribute the content as long as you adhere to the terms of the license.
+[MIT](LICENSE).
