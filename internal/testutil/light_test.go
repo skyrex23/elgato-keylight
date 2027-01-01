@@ -2,8 +2,10 @@ package testutil
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -303,5 +305,213 @@ func TestLightServerRejectsOtherMethods(t *testing.T) {
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusMethodNotAllowed {
 		t.Errorf("status = %d, want %d", response.StatusCode, http.StatusMethodNotAllowed)
+	}
+}
+
+func TestLightServerStateFor(t *testing.T) {
+	current := LightState{On: true, Brightness: 65, Temperature: 222}
+	cases := []struct {
+		name    string
+		method  string
+		body    string
+		want    LightState
+		wantErr string
+	}{
+		{
+			name:   "a read reports the current state",
+			method: http.MethodGet,
+			want:   current,
+		},
+		{
+			name:   "a write applies the state the body carries",
+			method: http.MethodPut,
+			body:   `{"numberOfLights":1,"lights":[{"on":1,"brightness":42,"temperature":250}]}`,
+			want:   LightState{On: true, Brightness: 42, Temperature: 250},
+		},
+		{
+			name:    "a write without lights is refused",
+			method:  http.MethodPut,
+			body:    `{"numberOfLights":1,"lights":[]}`,
+			wantErr: "body contains no lights",
+		},
+		{
+			name:    "a method the fake does not serve is refused",
+			method:  http.MethodPost,
+			wantErr: "the method is not supported",
+		},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fake := NewLightServer(t, current)
+			request := httptest.NewRequest(testCase.method, "/elgato/lights", strings.NewReader(testCase.body))
+			got, err := fake.stateFor(request, []byte(testCase.body))
+			if testCase.wantErr != "" {
+				if err == nil {
+					t.Fatalf("stateFor() error = nil, want %q", testCase.wantErr)
+				}
+				if err.Error() != testCase.wantErr {
+					t.Errorf("stateFor() error = %q, want %q", err.Error(), testCase.wantErr)
+				}
+				// A refused write leaves the stored state untouched.
+				if state := fake.State(); state != current {
+					t.Errorf("State() = %+v, want %+v", state, current)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("stateFor() error = %v", err)
+			}
+			if got != testCase.want {
+				t.Errorf("stateFor() = %+v, want %+v", got, testCase.want)
+			}
+			if state := fake.State(); state != testCase.want {
+				t.Errorf("State() = %+v, want %+v", state, testCase.want)
+			}
+		})
+	}
+}
+
+func TestStateFromPut(t *testing.T) {
+	cases := []struct {
+		name    string
+		body    string
+		want    LightState
+		wantErr string
+		decode  bool
+	}{
+		{
+			name: "a light that is on",
+			body: `{"numberOfLights":1,"lights":[{"on":1,"brightness":42,"temperature":250}]}`,
+			want: LightState{On: true, Brightness: 42, Temperature: 250},
+		},
+		{
+			name: "a light that is off",
+			body: `{"numberOfLights":1,"lights":[{"on":0,"brightness":42,"temperature":250}]}`,
+			want: LightState{On: false, Brightness: 42, Temperature: 250},
+		},
+		{
+			name:    "a body without lights",
+			body:    `{"numberOfLights":1,"lights":[]}`,
+			wantErr: "body contains no lights",
+		},
+		{
+			name:    "a power value above the range",
+			body:    `{"numberOfLights":1,"lights":[{"on":2,"brightness":42,"temperature":250}]}`,
+			wantErr: "invalid power value 2",
+		},
+		{
+			name:    "a power value below the range",
+			body:    `{"numberOfLights":1,"lights":[{"on":-1,"brightness":42,"temperature":250}]}`,
+			wantErr: "invalid power value -1",
+		},
+		{
+			name:   "a truncated body",
+			body:   `{"numberOfLights":1,"lights":`,
+			decode: true,
+		},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			got, err := stateFromPut([]byte(testCase.body))
+			if testCase.decode {
+				if err == nil {
+					t.Fatalf("stateFromPut() error = nil, want a JSON error")
+				}
+				if !strings.HasPrefix(err.Error(), "decode body: ") {
+					t.Errorf("stateFromPut() error = %q, want the prefix %q", err.Error(), "decode body: ")
+				}
+				var syntaxError *json.SyntaxError
+				if !errors.As(err, &syntaxError) {
+					t.Errorf("stateFromPut() error = %v, want a JSON syntax error", err)
+				}
+				return
+			}
+			if testCase.wantErr != "" {
+				if err == nil {
+					t.Fatalf("stateFromPut() error = nil, want %q", testCase.wantErr)
+				}
+				if err.Error() != testCase.wantErr {
+					t.Errorf("stateFromPut() error = %q, want %q", err.Error(), testCase.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("stateFromPut() error = %v", err)
+			}
+			if got != testCase.want {
+				t.Errorf("stateFromPut() = %+v, want %+v", got, testCase.want)
+			}
+		})
+	}
+}
+
+func TestOnValue(t *testing.T) {
+	cases := []struct {
+		name string
+		on   bool
+		want int
+	}{
+		{name: "a light that is on", on: true, want: 1},
+		{name: "a light that is off", on: false, want: 0},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			if got := onValue(testCase.on); got != testCase.want {
+				t.Errorf("onValue(%t) = %d, want %d", testCase.on, got, testCase.want)
+			}
+		})
+	}
+}
+
+// unreadableBody is a request body that fails on the first read.
+type unreadableBody struct{}
+
+func (unreadableBody) Read([]byte) (int, error) {
+	return 0, errors.New("the body cannot be read")
+}
+
+func (unreadableBody) Close() error {
+	return nil
+}
+
+func TestReadBody(t *testing.T) {
+	cases := []struct {
+		name    string
+		request *http.Request
+		want    string
+		wantNil bool
+	}{
+		{
+			name:    "a request with a body",
+			request: httptest.NewRequest(http.MethodPut, "/elgato/lights", strings.NewReader(`{"on":1}`)),
+			want:    `{"on":1}`,
+		},
+		{
+			name:    "a request without a body",
+			request: &http.Request{},
+			wantNil: true,
+		},
+		{
+			name:    "a request whose body cannot be read",
+			request: &http.Request{Body: unreadableBody{}},
+			wantNil: true,
+		},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			got := readBody(testCase.request)
+			if testCase.wantNil {
+				if got != nil {
+					t.Errorf("readBody() = %q, want nil", got)
+				}
+				return
+			}
+			if got == nil {
+				t.Fatalf("readBody() = nil, want %q", testCase.want)
+			}
+			if string(got) != testCase.want {
+				t.Errorf("readBody() = %q, want %q", got, testCase.want)
+			}
+		})
 	}
 }
