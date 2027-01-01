@@ -171,6 +171,49 @@ func TestValidateMireds(t *testing.T) {
 	}
 }
 
+func TestKelvinToMired(t *testing.T) {
+	tests := []struct {
+		name    string
+		kelvin  int
+		want    int
+		wantErr string
+	}{
+		{name: "minimum", kelvin: MinKelvin, want: MaxTemperature},
+		{name: "middle of the range", kelvin: 4500, want: 222},
+		{name: "maximum", kelvin: MaxKelvin, want: MinTemperature},
+		{
+			name:    "below the range",
+			kelvin:  MinKelvin - 1,
+			wantErr: fmt.Sprintf("temperature %d is outside %d-%d K", MinKelvin-1, MinKelvin, MaxKelvin),
+		},
+		{
+			name:    "above the range",
+			kelvin:  MaxKelvin + 1,
+			wantErr: fmt.Sprintf("temperature %d is outside %d-%d K", MaxKelvin+1, MinKelvin, MaxKelvin),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := KelvinToMired(tt.kelvin)
+			if tt.wantErr != "" {
+				if err == nil {
+					t.Fatalf("KelvinToMired(%d) = %d, want the error %q", tt.kelvin, got, tt.wantErr)
+				}
+				if err.Error() != tt.wantErr {
+					t.Errorf("KelvinToMired(%d) error = %q, want %q", tt.kelvin, err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("KelvinToMired(%d) error = %v, want nil", tt.kelvin, err)
+			}
+			if got != tt.want {
+				t.Errorf("KelvinToMired(%d) = %d, want %d", tt.kelvin, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestMiredToKelvin(t *testing.T) {
 	tests := []struct {
 		name    string

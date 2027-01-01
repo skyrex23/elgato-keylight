@@ -46,10 +46,11 @@ elgato-keylight status # power, brightness and color temperature
 elgato-keylight on     # turn the selected light on
 elgato-keylight off    # turn the selected light off
 elgato-keylight toggle # switch the selected light on or off
+elgato-keylight set --brightness 50 --temperature 4500
 elgato-keylight list   # every light on the network
 ```
 
-`status`, `on`, `off` and `toggle` print one line:
+`status`, `on`, `off`, `toggle` and `set` print one line:
 
 ```text
 Power: on | Brightness: 50% | Color temperature: 4500 K
@@ -87,6 +88,18 @@ A flag wins over the environment variable.
 3. The only light found.
 
 With several lights and no selection, the command fails and lists the candidates.
+
+### Setting the brightness and the color temperature
+
+`set` changes the brightness and the color temperature of the selected light:
+
+```bash
+elgato-keylight set --brightness 50 --temperature 4500
+```
+
+`--brightness` takes a percentage from 0 to 100 and `--temperature` a color temperature from 2900 to 7000 K. At least
+one of the two is required, and the one that is not given keeps the value the light reports. The flags belong to `set`
+alone: with any other command they are a usage error.
 
 ### Exit codes
 

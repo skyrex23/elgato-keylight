@@ -290,6 +290,73 @@ func TestRun(t *testing.T) {
 			)
 		}
 	})
+	t.Run("the brightness and the temperature of the light are set", func(t *testing.T) {
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 20, Temperature: 344})
+		device := deviceOf(server, "one", "Desk")
+		args := []string{"set", "--brightness", "80", "--temperature=4500"}
+		got := runCLI(t, args, []discovery.Device{device}, "", nil)
+		want := "Power: on | Brightness: 80% | Color temperature: 4500 K\n"
+		if got.code != 0 || got.stdout != want || got.stderr != "" {
+			t.Fatalf(
+				"Run() = code %d, stdout %q, stderr %q; want code 0 and stdout %q",
+				got.code, got.stdout, got.stderr, want,
+			)
+		}
+		state := testutil.LightState{On: true, Brightness: 80, Temperature: 222}
+		if got := server.State(); got != state {
+			t.Errorf("the light is %+v, want %+v", got, state)
+		}
+		if server.Requests() != 2 || server.LastMethod() != http.MethodPut {
+			t.Errorf(
+				"the light received %d requests, the last one %q; want a read and a write",
+				server.Requests(), server.LastMethod(),
+			)
+		}
+	})
+	t.Run("only the brightness of the light is set", func(t *testing.T) {
+		server := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 20, Temperature: 344})
+		device := deviceOf(server, "one", "Desk")
+		got := runCLI(t, []string{"set", "--brightness=80"}, []discovery.Device{device}, "", nil)
+		want := "Power: off | Brightness: 80% | Color temperature: 2900 K\n"
+		if got.code != 0 || got.stdout != want || got.stderr != "" {
+			t.Fatalf(
+				"Run() = code %d, stdout %q, stderr %q; want code 0 and stdout %q",
+				got.code, got.stdout, got.stderr, want,
+			)
+		}
+		state := testutil.LightState{On: false, Brightness: 80, Temperature: 344}
+		if got := server.State(); got != state {
+			t.Errorf("the light is %+v, want %+v", got, state)
+		}
+		if server.Requests() != 2 || server.LastMethod() != http.MethodPut {
+			t.Errorf(
+				"the light received %d requests, the last one %q; want a read and a write",
+				server.Requests(), server.LastMethod(),
+			)
+		}
+	})
+	t.Run("only the temperature of the light is set", func(t *testing.T) {
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 20, Temperature: 344})
+		device := deviceOf(server, "one", "Desk")
+		got := runCLI(t, []string{"set", "--temperature=4500"}, []discovery.Device{device}, "", nil)
+		want := "Power: on | Brightness: 20% | Color temperature: 4500 K\n"
+		if got.code != 0 || got.stdout != want || got.stderr != "" {
+			t.Fatalf(
+				"Run() = code %d, stdout %q, stderr %q; want code 0 and stdout %q",
+				got.code, got.stdout, got.stderr, want,
+			)
+		}
+		state := testutil.LightState{On: true, Brightness: 20, Temperature: 222}
+		if got := server.State(); got != state {
+			t.Errorf("the light is %+v, want %+v", got, state)
+		}
+		if server.Requests() != 2 || server.LastMethod() != http.MethodPut {
+			t.Errorf(
+				"the light received %d requests, the last one %q; want a read and a write",
+				server.Requests(), server.LastMethod(),
+			)
+		}
+	})
 	t.Run("a light that is off is toggled on", func(t *testing.T) {
 		server := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 40, Temperature: 143})
 		device := deviceOf(server, "one", "Desk")
@@ -460,6 +527,26 @@ func TestRun(t *testing.T) {
 				args:       []string{"status", "--timeout=never"},
 				wantStderr: "elgato-keylight: invalid value \"never\" for --timeout: expected a positive duration\n",
 			},
+			{
+				name:       "a set without a flag",
+				args:       []string{"set"},
+				wantStderr: "elgato-keylight: set requires --brightness and/or --temperature\n",
+			},
+			{
+				name:       "a brightness outside the set command",
+				args:       []string{"status", "--brightness=50"},
+				wantStderr: "elgato-keylight: --brightness and --temperature are only valid with set\n",
+			},
+			{
+				name:       "an invalid brightness",
+				args:       []string{"set", "--brightness=no"},
+				wantStderr: "elgato-keylight: invalid value \"no\" for --brightness: expected an integer from 0 to 100\n",
+			},
+			{
+				name:       "an invalid temperature",
+				args:       []string{"set", "--temperature=7001"},
+				wantStderr: "elgato-keylight: invalid value \"7001\" for --temperature: expected an integer from 2900 to 7000\n",
+			},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -491,6 +578,19 @@ func TestRun(t *testing.T) {
 		device := deviceOf(server, "one", "Desk")
 		got := runCLI(t, []string{"on", "--wat", "--host", addressOf(device)}, nil, "", nil)
 		want := "elgato-keylight: unknown flag \"--wat\"\n"
+		if got.code != 2 || got.stdout != "" || got.stderr != want {
+			t.Fatalf("Run() = code %d, stdout %q, stderr %q; want code 2 and stderr %q",
+				got.code, got.stdout, got.stderr, want)
+		}
+		if server.Requests() != 0 {
+			t.Errorf("the rejected command reached the light %d times", server.Requests())
+		}
+	})
+	t.Run("a usage error never reaches the light of the set command", func(t *testing.T) {
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		device := deviceOf(server, "one", "Desk")
+		got := runCLI(t, []string{"set", "--brightness=no", "--host", addressOf(device)}, nil, "", nil)
+		want := "elgato-keylight: invalid value \"no\" for --brightness: expected an integer from 0 to 100\n"
 		if got.code != 2 || got.stdout != "" || got.stderr != want {
 			t.Fatalf("Run() = code %d, stdout %q, stderr %q; want code 2 and stderr %q",
 				got.code, got.stdout, got.stderr, want)
@@ -927,6 +1027,107 @@ func TestParseArgs(t *testing.T) {
 			name:    "an unparsable timeout",
 			args:    []string{"--timeout=never", "status"},
 			wantErr: "invalid value \"never\" for --timeout: expected a positive duration",
+		},
+		{
+			name: "the brightness with a value",
+			args: []string{"set", "--brightness", "50"},
+			want: invocation{
+				command: "set", brightness: 50, brightnessSet: true, timeout: defaultTimeout,
+			},
+		},
+		{
+			name: "the brightness with an equal sign",
+			args: []string{"set", "--brightness=50"},
+			want: invocation{
+				command: "set", brightness: 50, brightnessSet: true, timeout: defaultTimeout,
+			},
+		},
+		{
+			name: "the smallest brightness",
+			args: []string{"set", "--brightness=0"},
+			want: invocation{
+				command: "set", brightness: 0, brightnessSet: true, timeout: defaultTimeout,
+			},
+		},
+		{
+			name: "the largest brightness",
+			args: []string{"set", "--brightness=100"},
+			want: invocation{
+				command: "set", brightness: 100, brightnessSet: true, timeout: defaultTimeout,
+			},
+		},
+		{
+			name: "the temperature with a value",
+			args: []string{"set", "--temperature", "4500"},
+			want: invocation{
+				command: "set", temperature: 222, temperatureSet: true, timeout: defaultTimeout,
+			},
+		},
+		{
+			name: "the temperature with an equal sign",
+			args: []string{"set", "--temperature=4500"},
+			want: invocation{
+				command: "set", temperature: 222, temperatureSet: true, timeout: defaultTimeout,
+			},
+		},
+		{
+			name: "the smallest temperature",
+			args: []string{"set", "--temperature=2900"},
+			want: invocation{
+				command: "set", temperature: 344, temperatureSet: true, timeout: defaultTimeout,
+			},
+		},
+		{
+			name: "the largest temperature",
+			args: []string{"set", "--temperature=7000"},
+			want: invocation{
+				command: "set", temperature: 143, temperatureSet: true, timeout: defaultTimeout,
+			},
+		},
+		{
+			name:    "an unparsable brightness",
+			args:    []string{"set", "--brightness=no"},
+			wantErr: "invalid value \"no\" for --brightness: expected an integer from 0 to 100",
+		},
+		{
+			name:    "a brightness below the range",
+			args:    []string{"set", "--brightness=-1"},
+			wantErr: "invalid value \"-1\" for --brightness: expected an integer from 0 to 100",
+		},
+		{
+			name:    "a brightness above the range",
+			args:    []string{"set", "--brightness=101"},
+			wantErr: "invalid value \"101\" for --brightness: expected an integer from 0 to 100",
+		},
+		{
+			name:    "an unparsable temperature",
+			args:    []string{"set", "--temperature=no"},
+			wantErr: "invalid value \"no\" for --temperature: expected an integer from 2900 to 7000",
+		},
+		{
+			name:    "a temperature below the range",
+			args:    []string{"set", "--temperature=2899"},
+			wantErr: "invalid value \"2899\" for --temperature: expected an integer from 2900 to 7000",
+		},
+		{
+			name:    "a temperature above the range",
+			args:    []string{"set", "--temperature=7001"},
+			wantErr: "invalid value \"7001\" for --temperature: expected an integer from 2900 to 7000",
+		},
+		{
+			name:    "a brightness outside the set command",
+			args:    []string{"status", "--brightness=50"},
+			wantErr: "--brightness and --temperature are only valid with set",
+		},
+		{
+			name:    "a temperature outside the set command",
+			args:    []string{"status", "--temperature=4500"},
+			wantErr: "--brightness and --temperature are only valid with set",
+		},
+		{
+			name:    "a set without a flag",
+			args:    []string{"set"},
+			wantErr: "set requires --brightness and/or --temperature",
 		},
 	}
 	for _, tt := range tests {

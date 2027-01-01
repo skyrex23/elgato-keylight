@@ -29,6 +29,7 @@ var commands = []commandSpec{
 	{name: "on", handler: runDeviceCommand},
 	{name: "off", handler: runDeviceCommand},
 	{name: "toggle", handler: runDeviceCommand},
+	{name: "set", handler: runDeviceCommand},
 	{name: "list", handler: runList},
 }
 
@@ -224,6 +225,15 @@ func runDeviceCommand(
 			state.On = false
 		case "toggle":
 			state.On = !state.On
+		case "set":
+			// A flag that was not given keeps the value the light reports,
+			// so a set changes only what it names.
+			if inv.brightnessSet {
+				state.Brightness = inv.brightness
+			}
+			if inv.temperatureSet {
+				state.Temperature = inv.temperature
+			}
 		}
 		client := light.New(device.Host, device.Port, inv.timeout)
 		state, err = client.Put(ctx, state)

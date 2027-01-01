@@ -547,12 +547,16 @@ func TestRunDeviceCommand(t *testing.T) {
 		}
 	})
 	tests := []struct {
-		name       string
-		command    string
-		initial    testutil.LightState
-		want       testutil.LightState
-		wantOutput string
-		wantBody   string
+		name           string
+		command        string
+		brightness     int
+		brightnessSet  bool
+		temperature    int
+		temperatureSet bool
+		initial        testutil.LightState
+		want           testutil.LightState
+		wantOutput     string
+		wantBody       string
 	}{
 		{
 			name:       "the on command turns the light on",
@@ -586,6 +590,38 @@ func TestRunDeviceCommand(t *testing.T) {
 			wantOutput: "Power: off | Brightness: 40% | Color temperature: 7000 K\n",
 			wantBody:   `{"numberOfLights":1,"lights":[{"on":0,"brightness":40,"temperature":143}]}`,
 		},
+		{
+			name:           "the set command writes the brightness and the temperature",
+			command:        "set",
+			brightness:     80,
+			brightnessSet:  true,
+			temperature:    222,
+			temperatureSet: true,
+			initial:        testutil.LightState{On: true, Brightness: 20, Temperature: 344},
+			want:           testutil.LightState{On: true, Brightness: 80, Temperature: 222},
+			wantOutput:     "Power: on | Brightness: 80% | Color temperature: 4500 K\n",
+			wantBody:       `{"numberOfLights":1,"lights":[{"on":1,"brightness":80,"temperature":222}]}`,
+		},
+		{
+			name:          "the set command writes the brightness alone",
+			command:       "set",
+			brightness:    0,
+			brightnessSet: true,
+			initial:       testutil.LightState{On: false, Brightness: 20, Temperature: 344},
+			want:          testutil.LightState{On: false, Brightness: 0, Temperature: 344},
+			wantOutput:    "Power: off | Brightness: 0% | Color temperature: 2900 K\n",
+			wantBody:      `{"numberOfLights":1,"lights":[{"on":0,"brightness":0,"temperature":344}]}`,
+		},
+		{
+			name:           "the set command writes the temperature alone",
+			command:        "set",
+			temperature:    143,
+			temperatureSet: true,
+			initial:        testutil.LightState{On: true, Brightness: 20, Temperature: 344},
+			want:           testutil.LightState{On: true, Brightness: 20, Temperature: 143},
+			wantOutput:     "Power: on | Brightness: 20% | Color temperature: 7000 K\n",
+			wantBody:       `{"numberOfLights":1,"lights":[{"on":1,"brightness":20,"temperature":143}]}`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -593,9 +629,17 @@ func TestRunDeviceCommand(t *testing.T) {
 			device := deviceOf(server, "one", "Desk")
 			deps := dependencies{discoverer: discovering(device)}
 			var stdout bytes.Buffer
+			inv := invocation{
+				command:        tt.command,
+				brightness:     tt.brightness,
+				brightnessSet:  tt.brightnessSet,
+				temperature:    tt.temperature,
+				temperatureSet: tt.temperatureSet,
+				timeout:        2 * time.Second,
+			}
 			err := runDeviceCommand(
 				t.Context(),
-				invocation{command: tt.command, timeout: 2 * time.Second},
+				inv,
 				config.Config{},
 				&deps,
 				&stdout,

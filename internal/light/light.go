@@ -21,6 +21,8 @@ const (
 	MaxBrightness  = 100
 	MinTemperature = 143
 	MaxTemperature = 344
+	MinKelvin      = 2900
+	MaxKelvin      = 7000
 )
 
 // State is the complete state accepted by the light's HTTP API. Temperature is
@@ -56,6 +58,17 @@ func ValidateMireds(mired int) error {
 		return fmt.Errorf("temperature %d is outside %d-%d mireds", mired, MinTemperature, MaxTemperature)
 	}
 	return nil
+}
+
+// KelvinToMired converts a supported color temperature to the mireds the
+// light API accepts. The kelvin range and the mired range do not cover the
+// same temperatures, so the result is clamped to the range of the light.
+func KelvinToMired(kelvin int) (int, error) {
+	if kelvin < MinKelvin || kelvin > MaxKelvin {
+		return 0, fmt.Errorf("temperature %d is outside %d-%d K", kelvin, MinKelvin, MaxKelvin)
+	}
+	mired := int(math.Round(1e6 / float64(kelvin)))
+	return min(max(mired, MinTemperature), MaxTemperature), nil
 }
 
 // MiredToKelvin converts a supported light temperature to kelvin.
