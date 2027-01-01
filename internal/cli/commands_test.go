@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net/http"
 	"testing"
 	"time"
 
@@ -477,7 +478,7 @@ func TestReadDevice(t *testing.T) {
 	t.Run("a light that answers", func(t *testing.T) {
 		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 65, Temperature: 222})
 		device := deviceOf(server, "one", "Desk")
-		got, err := readDevice(t.Context(), device, invocation{timeout: 2 * time.Second})
+		got, state, err := readDevice(t.Context(), device, invocation{timeout: 2 * time.Second})
 		if err != nil {
 			t.Fatalf("readDevice() error = %v", err)
 		}
@@ -488,12 +489,16 @@ func TestReadDevice(t *testing.T) {
 		if got != want {
 			t.Errorf("readDevice() = %+v, want %+v", got, want)
 		}
+		wantState := light.State{On: true, Brightness: 65, Temperature: 222}
+		if state != wantState {
+			t.Errorf("readDevice() state = %+v, want %+v", state, wantState)
+		}
 	})
 	t.Run("a light that cannot be read", func(t *testing.T) {
 		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 65, Temperature: 222})
 		server.SetStatus(500)
 		device := deviceOf(server, "one", "Desk")
-		got, err := readDevice(t.Context(), device, invocation{timeout: 2 * time.Second})
+		got, state, err := readDevice(t.Context(), device, invocation{timeout: 2 * time.Second})
 		if err == nil {
 			t.Fatal("readDevice() error = nil, want an error")
 		}
@@ -507,22 +512,140 @@ func TestReadDevice(t *testing.T) {
 		if got != unreachable {
 			t.Errorf("readDevice() = %+v, want %+v", got, unreachable)
 		}
+		if state != (light.State{}) {
+			t.Errorf("readDevice() state = %+v, want the empty state", state)
+		}
 	})
 }
 
-func TestRunStatus(t *testing.T) {
-	t.Run("the command reads the selected light", func(t *testing.T) {
+func TestRunDeviceCommand(t *testing.T) {
+	t.Run("the status command only reads the light", func(t *testing.T) {
 		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
 		device := deviceOf(server, "one", "Desk")
 		deps := dependencies{discoverer: discovering(device)}
 		var stdout bytes.Buffer
-		err := runStatus(t.Context(), invocation{timeout: 2 * time.Second}, config.Config{}, &deps, &stdout)
+		err := runDeviceCommand(
+			t.Context(),
+			invocation{command: "status", timeout: 2 * time.Second},
+			config.Config{},
+			&deps,
+			&stdout,
+		)
 		if err != nil {
-			t.Fatalf("runStatus() error = %v", err)
+			t.Fatalf("runDeviceCommand() error = %v", err)
 		}
 		want := "Power: on | Brightness: 50% | Color temperature: 4500 K\n"
 		if stdout.String() != want {
-			t.Errorf("runStatus() stdout = %q, want %q", stdout.String(), want)
+			t.Errorf("runDeviceCommand() stdout = %q, want %q", stdout.String(), want)
+		}
+		if server.Requests() != 1 || server.LastMethod() != http.MethodGet {
+			t.Errorf(
+				"the light received %d requests, the last one %q; want a single read",
+				server.Requests(), server.LastMethod(),
+			)
+		}
+	})
+	tests := []struct {
+		name       string
+		command    string
+		initial    testutil.LightState
+		want       testutil.LightState
+		wantOutput string
+		wantBody   string
+	}{
+		{
+			name:       "the on command turns the light on",
+			command:    "on",
+			initial:    testutil.LightState{On: false, Brightness: 20, Temperature: 344},
+			want:       testutil.LightState{On: true, Brightness: 20, Temperature: 344},
+			wantOutput: "Power: on | Brightness: 20% | Color temperature: 2900 K\n",
+			wantBody:   `{"numberOfLights":1,"lights":[{"on":1,"brightness":20,"temperature":344}]}`,
+		},
+		{
+			name:       "the off command turns the light off",
+			command:    "off",
+			initial:    testutil.LightState{On: true, Brightness: 20, Temperature: 344},
+			want:       testutil.LightState{On: false, Brightness: 20, Temperature: 344},
+			wantOutput: "Power: off | Brightness: 20% | Color temperature: 2900 K\n",
+			wantBody:   `{"numberOfLights":1,"lights":[{"on":0,"brightness":20,"temperature":344}]}`,
+		},
+		{
+			name:       "the toggle command turns a light that is off on",
+			command:    "toggle",
+			initial:    testutil.LightState{On: false, Brightness: 40, Temperature: 143},
+			want:       testutil.LightState{On: true, Brightness: 40, Temperature: 143},
+			wantOutput: "Power: on | Brightness: 40% | Color temperature: 7000 K\n",
+			wantBody:   `{"numberOfLights":1,"lights":[{"on":1,"brightness":40,"temperature":143}]}`,
+		},
+		{
+			name:       "the toggle command turns a light that is on off",
+			command:    "toggle",
+			initial:    testutil.LightState{On: true, Brightness: 40, Temperature: 143},
+			want:       testutil.LightState{On: false, Brightness: 40, Temperature: 143},
+			wantOutput: "Power: off | Brightness: 40% | Color temperature: 7000 K\n",
+			wantBody:   `{"numberOfLights":1,"lights":[{"on":0,"brightness":40,"temperature":143}]}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := testutil.NewLightServer(t, tt.initial)
+			device := deviceOf(server, "one", "Desk")
+			deps := dependencies{discoverer: discovering(device)}
+			var stdout bytes.Buffer
+			err := runDeviceCommand(
+				t.Context(),
+				invocation{command: tt.command, timeout: 2 * time.Second},
+				config.Config{},
+				&deps,
+				&stdout,
+			)
+			if err != nil {
+				t.Fatalf("runDeviceCommand() error = %v", err)
+			}
+			if stdout.String() != tt.wantOutput {
+				t.Errorf("runDeviceCommand() stdout = %q, want %q", stdout.String(), tt.wantOutput)
+			}
+			if got := server.State(); got != tt.want {
+				t.Errorf("the light is %+v, want %+v", got, tt.want)
+			}
+			if server.Requests() != 2 {
+				t.Errorf("the light received %d requests, want a read and a write", server.Requests())
+			}
+			if server.LastMethod() != http.MethodPut {
+				t.Errorf("the last request was %q, want a write", server.LastMethod())
+			}
+			if server.LastPath() != "/elgato/lights" {
+				t.Errorf("the last request path was %q, want %q", server.LastPath(), "/elgato/lights")
+			}
+			if got := string(server.LastBody()); got != tt.wantBody {
+				t.Errorf("the write body was %q, want %q", got, tt.wantBody)
+			}
+		})
+	}
+	t.Run("the printed state is the state the device confirmed", func(t *testing.T) {
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		// The device answers every request with a light that is off, so the
+		// confirmed state differs from the requested one.
+		server.SetRawBody(`{"numberOfLights":1,"lights":[{"on":0,"brightness":65,"temperature":222}]}`)
+		device := deviceOf(server, "one", "Desk")
+		deps := dependencies{discoverer: discovering(device)}
+		var stdout bytes.Buffer
+		err := runDeviceCommand(
+			t.Context(),
+			invocation{command: "on", timeout: 2 * time.Second},
+			config.Config{},
+			&deps,
+			&stdout,
+		)
+		if err != nil {
+			t.Fatalf("runDeviceCommand() error = %v", err)
+		}
+		want := "Power: off | Brightness: 65% | Color temperature: 4500 K\n"
+		if stdout.String() != want {
+			t.Errorf("runDeviceCommand() stdout = %q, want %q", stdout.String(), want)
+		}
+		if server.LastMethod() != http.MethodPut {
+			t.Errorf("the last request was %q, want a write", server.LastMethod())
 		}
 	})
 	t.Run("the command reports a light that cannot be read", func(t *testing.T) {
@@ -531,30 +654,70 @@ func TestRunStatus(t *testing.T) {
 		device := deviceOf(server, "one", "Desk")
 		deps := dependencies{discoverer: discovering(device)}
 		var stdout bytes.Buffer
-		err := runStatus(t.Context(), invocation{timeout: 2 * time.Second}, config.Config{}, &deps, &stdout)
+		err := runDeviceCommand(
+			t.Context(),
+			invocation{command: "status", timeout: 2 * time.Second},
+			config.Config{},
+			&deps,
+			&stdout,
+		)
 		if err == nil {
-			t.Fatal("runStatus() error = nil, want an error")
+			t.Fatal("runDeviceCommand() error = nil, want an error")
 		}
 		want := fmt.Sprintf(
 			"%s: GET lights: unexpected HTTP status 500 Internal Server Error", device.Host,
 		)
 		if err.Error() != want {
-			t.Errorf("runStatus() error = %q, want %q", err, want)
+			t.Errorf("runDeviceCommand() error = %q, want %q", err, want)
 		}
 		if stdout.Len() != 0 {
-			t.Errorf("runStatus() stdout = %q, want no output", stdout.String())
+			t.Errorf("runDeviceCommand() stdout = %q, want no output", stdout.String())
+		}
+	})
+	t.Run("a write that fails leaves the light untouched", func(t *testing.T) {
+		failing := newWriteFailingLight(t, testutil.LightState{On: false, Brightness: 50, Temperature: 222}, 500)
+		device := discovery.Device{ID: "one", Name: "Desk", Host: failing.Host(), Port: failing.Port()}
+		deps := dependencies{discoverer: discovering(device)}
+		var stdout bytes.Buffer
+		err := runDeviceCommand(
+			t.Context(),
+			invocation{command: "on", timeout: 2 * time.Second},
+			config.Config{},
+			&deps,
+			&stdout,
+		)
+		if err == nil {
+			t.Fatal("runDeviceCommand() error = nil, want an error")
+		}
+		want := fmt.Sprintf(
+			"%s: PUT lights: unexpected HTTP status 500 Internal Server Error", device.Host,
+		)
+		if err.Error() != want {
+			t.Errorf("runDeviceCommand() error = %q, want %q", err, want)
+		}
+		if stdout.Len() != 0 {
+			t.Errorf("runDeviceCommand() stdout = %q, want no output", stdout.String())
+		}
+		if state := failing.State(); state != (testutil.LightState{On: false, Brightness: 50, Temperature: 222}) {
+			t.Errorf("the light is %+v, want it untouched", state)
 		}
 	})
 	t.Run("the command fails without a light", func(t *testing.T) {
 		deps := dependencies{discoverer: discovering()}
 		var stdout bytes.Buffer
-		err := runStatus(t.Context(), invocation{timeout: 2 * time.Second}, config.Config{}, &deps, &stdout)
+		err := runDeviceCommand(
+			t.Context(),
+			invocation{command: "status", timeout: 2 * time.Second},
+			config.Config{},
+			&deps,
+			&stdout,
+		)
 		if err == nil {
-			t.Fatal("runStatus() error = nil, want an error")
+			t.Fatal("runDeviceCommand() error = nil, want an error")
 		}
 		want := "no lights found; use --device NAME|ID|HOST to select a device"
 		if err.Error() != want {
-			t.Errorf("runStatus() error = %q, want %q", err, want)
+			t.Errorf("runDeviceCommand() error = %q, want %q", err, want)
 		}
 	})
 }

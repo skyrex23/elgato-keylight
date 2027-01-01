@@ -25,7 +25,10 @@ type commandSpec struct {
 // commands is the single command table. Every command is registered here
 // without changing argument parsing for the others.
 var commands = []commandSpec{
-	{name: "status", handler: runStatus},
+	{name: "status", handler: runDeviceCommand},
+	{name: "on", handler: runDeviceCommand},
+	{name: "off", handler: runDeviceCommand},
+	{name: "toggle", handler: runDeviceCommand},
 }
 
 func knownCommand(name string) bool {
@@ -176,28 +179,54 @@ func unavailableStatus(device discovery.Device) DeviceStatus {
 	return DeviceStatus{ID: device.ID, Name: device.Name, Host: device.Host, Port: device.Port}
 }
 
-func readDevice(ctx context.Context, device discovery.Device, inv invocation) (DeviceStatus, error) {
+func readDevice(ctx context.Context, device discovery.Device, inv invocation) (DeviceStatus, light.State, error) {
 	client := light.New(device.Host, device.Port, inv.timeout)
 	state, err := client.Get(ctx)
 	if err != nil {
-		return unavailableStatus(device), fmt.Errorf("%s: %w", device.Host, err)
+		return unavailableStatus(device), light.State{}, fmt.Errorf("%s: %w", device.Host, err)
 	}
 	status := unavailableStatus(device)
 	status.On = state.On
 	status.Brightness = state.Brightness
 	status.Temperature = state.Temperature
 	status.Reachable = true
-	return status, nil
+	return status, state, nil
 }
 
-func runStatus(ctx context.Context, inv invocation, cfg config.Config, deps *dependencies, stdout io.Writer) error {
+// runDeviceCommand reads the selected light and, for the power commands,
+// writes the changed state back before printing the result.
+func runDeviceCommand(
+	ctx context.Context,
+	inv invocation,
+	cfg config.Config,
+	deps *dependencies,
+	stdout io.Writer,
+) error {
 	device, err := resolveDevice(ctx, inv, cfg, deps)
 	if err != nil {
 		return err
 	}
-	status, err := readDevice(ctx, device, inv)
+	status, state, err := readDevice(ctx, device, inv)
 	if err != nil {
 		return err
+	}
+	if inv.command != "status" {
+		switch inv.command {
+		case "on":
+			state.On = true
+		case "off":
+			state.On = false
+		case "toggle":
+			state.On = !state.On
+		}
+		client := light.New(device.Host, device.Port, inv.timeout)
+		state, err = client.Put(ctx, state)
+		if err != nil {
+			return fmt.Errorf("%s: %w", device.Host, err)
+		}
+		status.On = state.On
+		status.Brightness = state.Brightness
+		status.Temperature = state.Temperature
 	}
 	return writeStatus(stdout, status, inv.json)
 }

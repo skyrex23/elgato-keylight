@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -77,6 +78,52 @@ func writeConfig(t *testing.T, contents string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+// writeFailingLight is a fake light whose reads answer and whose writes fail.
+// The shared fake fails every request at once, and the write protocol needs a
+// read that succeeds before the write that fails.
+type writeFailingLight struct {
+	server *httptest.Server
+	fake   *testutil.LightServer
+	writes atomic.Int32
+}
+
+// newWriteFailingLight starts a fake light that fails every write with the
+// given HTTP status.
+func newWriteFailingLight(t *testing.T, state testutil.LightState, status int) *writeFailingLight {
+	t.Helper()
+	failing := &writeFailingLight{fake: testutil.NewLightServer(t, state)}
+	failing.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			failing.writes.Add(1)
+			w.WriteHeader(status)
+			return
+		}
+		failing.fake.ServeHTTP(w, r)
+	}))
+	t.Cleanup(failing.server.Close)
+	return failing
+}
+
+// Host returns the host the fake light listens on.
+func (f *writeFailingLight) Host() string {
+	return f.server.Listener.Addr().(*net.TCPAddr).IP.String()
+}
+
+// Port returns the port the fake light listens on.
+func (f *writeFailingLight) Port() int {
+	return f.server.Listener.Addr().(*net.TCPAddr).Port
+}
+
+// State returns the state the fake light reports.
+func (f *writeFailingLight) State() testutil.LightState {
+	return f.fake.State()
+}
+
+// Writes returns how many writes the fake light received.
+func (f *writeFailingLight) Writes() int {
+	return int(f.writes.Load())
 }
 
 func TestWithDiscoverer(t *testing.T) {
@@ -199,6 +246,134 @@ func TestRun(t *testing.T) {
 			)
 		}
 	})
+	t.Run("the light is turned on", func(t *testing.T) {
+		server := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 20, Temperature: 344})
+		device := deviceOf(server, "one", "Desk")
+		got := runCLI(t, []string{"on"}, []discovery.Device{device}, "", nil)
+		want := "Power: on | Brightness: 20% | Color temperature: 2900 K\n"
+		if got.code != 0 || got.stdout != want || got.stderr != "" {
+			t.Fatalf(
+				"Run() = code %d, stdout %q, stderr %q; want code 0 and stdout %q",
+				got.code, got.stdout, got.stderr, want,
+			)
+		}
+		state := testutil.LightState{On: true, Brightness: 20, Temperature: 344}
+		if got := server.State(); got != state {
+			t.Errorf("the light is %+v, want %+v", got, state)
+		}
+		if server.Requests() != 2 || server.LastMethod() != http.MethodPut {
+			t.Errorf(
+				"the light received %d requests, the last one %q; want a read and a write",
+				server.Requests(), server.LastMethod(),
+			)
+		}
+	})
+	t.Run("the light is turned off", func(t *testing.T) {
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 20, Temperature: 344})
+		device := deviceOf(server, "one", "Desk")
+		got := runCLI(t, []string{"off"}, []discovery.Device{device}, "", nil)
+		want := "Power: off | Brightness: 20% | Color temperature: 2900 K\n"
+		if got.code != 0 || got.stdout != want || got.stderr != "" {
+			t.Fatalf(
+				"Run() = code %d, stdout %q, stderr %q; want code 0 and stdout %q",
+				got.code, got.stdout, got.stderr, want,
+			)
+		}
+		state := testutil.LightState{On: false, Brightness: 20, Temperature: 344}
+		if got := server.State(); got != state {
+			t.Errorf("the light is %+v, want %+v", got, state)
+		}
+		if server.Requests() != 2 || server.LastMethod() != http.MethodPut {
+			t.Errorf(
+				"the light received %d requests, the last one %q; want a read and a write",
+				server.Requests(), server.LastMethod(),
+			)
+		}
+	})
+	t.Run("a light that is off is toggled on", func(t *testing.T) {
+		server := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 40, Temperature: 143})
+		device := deviceOf(server, "one", "Desk")
+		got := runCLI(t, []string{"toggle"}, []discovery.Device{device}, "", nil)
+		want := "Power: on | Brightness: 40% | Color temperature: 7000 K\n"
+		if got.code != 0 || got.stdout != want || got.stderr != "" {
+			t.Fatalf(
+				"Run() = code %d, stdout %q, stderr %q; want code 0 and stdout %q",
+				got.code, got.stdout, got.stderr, want,
+			)
+		}
+		state := testutil.LightState{On: true, Brightness: 40, Temperature: 143}
+		if got := server.State(); got != state {
+			t.Errorf("the light is %+v, want %+v", got, state)
+		}
+		if server.Requests() != 2 || server.LastMethod() != http.MethodPut {
+			t.Errorf(
+				"the light received %d requests, the last one %q; want a read and a write",
+				server.Requests(), server.LastMethod(),
+			)
+		}
+	})
+	t.Run("a light that is on is toggled off", func(t *testing.T) {
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 40, Temperature: 143})
+		device := deviceOf(server, "one", "Desk")
+		got := runCLI(t, []string{"toggle"}, []discovery.Device{device}, "", nil)
+		want := "Power: off | Brightness: 40% | Color temperature: 7000 K\n"
+		if got.code != 0 || got.stdout != want || got.stderr != "" {
+			t.Fatalf(
+				"Run() = code %d, stdout %q, stderr %q; want code 0 and stdout %q",
+				got.code, got.stdout, got.stderr, want,
+			)
+		}
+		state := testutil.LightState{On: false, Brightness: 40, Temperature: 143}
+		if got := server.State(); got != state {
+			t.Errorf("the light is %+v, want %+v", got, state)
+		}
+		if server.Requests() != 2 || server.LastMethod() != http.MethodPut {
+			t.Errorf(
+				"the light received %d requests, the last one %q; want a read and a write",
+				server.Requests(), server.LastMethod(),
+			)
+		}
+	})
+	t.Run("a power command as JSON", func(t *testing.T) {
+		server := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 20, Temperature: 344})
+		device := deviceOf(server, "one", "Desk")
+		got := runCLI(t, []string{"--json", "on"}, []discovery.Device{device}, "", nil)
+		want := fmt.Sprintf(
+			"{\"id\":\"one\",\"name\":\"Desk\",\"host\":%q,\"port\":%d,"+
+				"\"on\":true,\"brightness\":20,\"temperature\":344,\"reachable\":true}\n",
+			device.Host, device.Port,
+		)
+		if got.code != 0 || got.stdout != want || got.stderr != "" {
+			t.Fatalf(
+				"Run() = code %d, stdout %q, stderr %q; want code 0 and stdout %q",
+				got.code, got.stdout, got.stderr, want,
+			)
+		}
+	})
+	t.Run("a failed write exits with 1", func(t *testing.T) {
+		failing := newWriteFailingLight(
+			t,
+			testutil.LightState{On: false, Brightness: 50, Temperature: 222},
+			http.StatusInternalServerError,
+		)
+		device := discovery.Device{ID: "one", Name: "Desk", Host: failing.Host(), Port: failing.Port()}
+		got := runCLI(t, []string{"on"}, []discovery.Device{device}, "", nil)
+		want := fmt.Sprintf(
+			"elgato-keylight: %s: PUT lights: unexpected HTTP status 500 Internal Server Error\n",
+			device.Host,
+		)
+		if got.code != 1 || got.stdout != "" || got.stderr != want {
+			t.Fatalf("Run() = code %d, stdout %q, stderr %q; want code 1 and stderr %q",
+				got.code, got.stdout, got.stderr, want)
+		}
+		state := testutil.LightState{On: false, Brightness: 50, Temperature: 222}
+		if got := failing.State(); got != state {
+			t.Errorf("the light is %+v, want %+v", got, state)
+		}
+		if failing.Writes() != 1 {
+			t.Errorf("the light received %d writes, want one", failing.Writes())
+		}
+	})
 	t.Run("a usage error exits with 2", func(t *testing.T) {
 		tests := []struct {
 			name       string
@@ -257,6 +432,19 @@ func TestRun(t *testing.T) {
 		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
 		device := deviceOf(server, "one", "Desk")
 		got := runCLI(t, []string{"status", "--wat", "--host", addressOf(device)}, nil, "", nil)
+		want := "elgato-keylight: unknown flag \"--wat\"\n"
+		if got.code != 2 || got.stdout != "" || got.stderr != want {
+			t.Fatalf("Run() = code %d, stdout %q, stderr %q; want code 2 and stderr %q",
+				got.code, got.stdout, got.stderr, want)
+		}
+		if server.Requests() != 0 {
+			t.Errorf("the rejected command reached the light %d times", server.Requests())
+		}
+	})
+	t.Run("a usage error never reaches the light of a power command", func(t *testing.T) {
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		device := deviceOf(server, "one", "Desk")
+		got := runCLI(t, []string{"on", "--wat", "--host", addressOf(device)}, nil, "", nil)
 		want := "elgato-keylight: unknown flag \"--wat\"\n"
 		if got.code != 2 || got.stdout != "" || got.stderr != want {
 			t.Fatalf("Run() = code %d, stdout %q, stderr %q; want code 2 and stderr %q",
