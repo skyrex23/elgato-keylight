@@ -1,329 +1,681 @@
-package light_test
+package light
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/skyrex23/elgato-keylight/internal/light"
+	"github.com/skyrex23/elgato-keylight/internal/testutil"
 )
 
-type wireLight struct {
-	On          int `json:"on"`
-	Brightness  int `json:"brightness"`
-	Temperature int `json:"temperature"`
-}
-
-type wirePayload struct {
-	NumberOfLights int         `json:"numberOfLights"`
-	Lights         []wireLight `json:"lights"`
-}
-
-type fakeLight struct {
-	mu        sync.Mutex
-	state     light.State
-	status    int
-	malformed bool
-	delay     time.Duration
-	rawBody   string
-}
-
-func (f *fakeLight) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	f.mu.Lock()
-	status, malformed, delay, rawBody := f.status, f.malformed, f.delay, f.rawBody
-	f.mu.Unlock()
-	if delay > 0 {
-		time.Sleep(delay)
-	}
-	if status != 0 {
-		w.WriteHeader(status)
-		return
-	}
-	if malformed {
-		_, _ = w.Write([]byte(`{"lights":`))
-		return
-	}
-	if rawBody != "" {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(rawBody))
-		return
-	}
-	if r.URL.Path != "/elgato/lights" {
-		http.NotFound(w, r)
-		return
-	}
-	if r.Method != http.MethodGet {
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		return
-	}
-	f.writeState(w, f.current())
-}
-
-func (f *fakeLight) current() light.State {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.state
-}
-
-func (f *fakeLight) writeState(w http.ResponseWriter, state light.State) {
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(wirePayload{NumberOfLights: 1, Lights: []wireLight{wireFromState(state)}})
-}
-
-func wireFromState(state light.State) wireLight {
-	on := 0
-	if state.On {
-		on = 1
-	}
-	return wireLight{On: on, Brightness: state.Brightness, Temperature: state.Temperature}
-}
-
-func newTestClient(t *testing.T, handler http.Handler, timeout time.Duration) (*light.Client, *httptest.Server) {
-	t.Helper()
-	server := httptest.NewServer(handler)
-	t.Cleanup(server.Close)
-	u, err := url.Parse(server.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	host, portText, err := net.SplitHostPort(u.Host)
-	if err != nil {
-		t.Fatal(err)
-	}
-	port, err := strconv.Atoi(portText)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return light.New(host, port, timeout), server
-}
-
-func TestClientGet(t *testing.T) {
-	fake := &fakeLight{state: light.State{On: true, Brightness: 65, Temperature: 222}}
-	client, _ := newTestClient(t, fake, time.Second)
-	got, err := client.Get(t.Context())
-	if err != nil {
-		t.Fatalf("Get() error = %v", err)
-	}
-	if got != fake.current() {
-		t.Fatalf("Get() = %+v, want %+v", got, fake.current())
-	}
-}
-
-func TestClientErrors(t *testing.T) {
+func TestStateValidate(t *testing.T) {
 	tests := []struct {
-		name        string
-		fake        *fakeLight
-		wantTimeout bool
+		name    string
+		state   State
+		wantErr string
 	}{
-		{name: "non-2xx", fake: &fakeLight{status: http.StatusInternalServerError}},
-		{name: "malformed JSON", fake: &fakeLight{malformed: true}},
-		{name: "timeout", fake: &fakeLight{delay: 100 * time.Millisecond}, wantTimeout: true},
+		{
+			name:  "valid state",
+			state: State{On: true, Brightness: 50, Temperature: 222},
+		},
+		{
+			name:  "brightness at the minimum",
+			state: State{Brightness: MinBrightness, Temperature: MinTemperature},
+		},
+		{
+			name:  "brightness at the maximum",
+			state: State{Brightness: MaxBrightness, Temperature: MaxTemperature},
+		},
+		{
+			name:    "brightness below the range",
+			state:   State{Brightness: MinBrightness - 1, Temperature: 222},
+			wantErr: fmt.Sprintf("brightness %d is outside %d-%d", MinBrightness-1, MinBrightness, MaxBrightness),
+		},
+		{
+			name:    "brightness above the range",
+			state:   State{Brightness: MaxBrightness + 1, Temperature: 222},
+			wantErr: fmt.Sprintf("brightness %d is outside %d-%d", MaxBrightness+1, MinBrightness, MaxBrightness),
+		},
+		{
+			name:  "temperature below the range",
+			state: State{Brightness: 50, Temperature: MinTemperature - 1},
+			wantErr: fmt.Sprintf(
+				"temperature %d is outside %d-%d mireds",
+				MinTemperature-1,
+				MinTemperature,
+				MaxTemperature,
+			),
+		},
+		{
+			name:  "temperature above the range",
+			state: State{Brightness: 50, Temperature: MaxTemperature + 1},
+			wantErr: fmt.Sprintf(
+				"temperature %d is outside %d-%d mireds",
+				MaxTemperature+1,
+				MinTemperature,
+				MaxTemperature,
+			),
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			client, _ := newTestClient(t, tt.fake, 20*time.Millisecond)
-			_, err := client.Get(t.Context())
-			if err == nil {
-				t.Fatal("Get() error = nil")
+			err := tt.state.Validate()
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("State.Validate(%+v) = %v, want nil", tt.state, err)
+				}
+				return
 			}
-			if tt.wantTimeout && !errors.Is(err, context.DeadlineExceeded) {
-				t.Fatalf("Get() timeout error = %v", err)
+			if err == nil {
+				t.Fatalf("State.Validate(%+v) = nil, want %q", tt.state, tt.wantErr)
+			}
+			if err.Error() != tt.wantErr {
+				t.Errorf("State.Validate(%+v) = %q, want %q", tt.state, err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestValidateBrightness(t *testing.T) {
+	tests := []struct {
+		name       string
+		brightness int
+		wantErr    string
+	}{
+		{name: "minimum", brightness: MinBrightness},
+		{name: "middle of the range", brightness: 50},
+		{name: "maximum", brightness: MaxBrightness},
+		{
+			name:       "below the range",
+			brightness: MinBrightness - 1,
+			wantErr:    fmt.Sprintf("brightness %d is outside %d-%d", MinBrightness-1, MinBrightness, MaxBrightness),
+		},
+		{
+			name:       "above the range",
+			brightness: MaxBrightness + 1,
+			wantErr:    fmt.Sprintf("brightness %d is outside %d-%d", MaxBrightness+1, MinBrightness, MaxBrightness),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := ValidateBrightness(tt.brightness)
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("ValidateBrightness(%d) = %v, want nil", tt.brightness, err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("ValidateBrightness(%d) = nil, want %q", tt.brightness, tt.wantErr)
+			}
+			if err.Error() != tt.wantErr {
+				t.Errorf("ValidateBrightness(%d) = %q, want %q", tt.brightness, err, tt.wantErr)
 			}
 		})
 	}
 }
 
 func TestValidateMireds(t *testing.T) {
-	for _, mired := range []int{143, 222, 344} {
-		if err := light.ValidateMireds(mired); err != nil {
-			t.Errorf("ValidateMireds(%d) = %v, want nil", mired, err)
-		}
-	}
-	for _, mired := range []int{142, 345} {
-		err := light.ValidateMireds(mired)
-		if err == nil {
-			t.Fatalf("ValidateMireds(%d) = nil, want an error", mired)
-		}
-		want := fmt.Sprintf("temperature %d is outside %d-%d mireds", mired, 143, 344)
-		if err.Error() != want {
-			t.Errorf("ValidateMireds(%d) = %q, want %q", mired, err, want)
-		}
-	}
-}
-
-func TestMiredToKelvin(t *testing.T) {
-	for _, tt := range []struct {
-		mired  int
-		kelvin int
-	}{
-		{mired: 143, kelvin: 6993},
-		{mired: 222, kelvin: 4505},
-		{mired: 344, kelvin: 2907},
-	} {
-		got, err := light.MiredToKelvin(tt.mired)
-		if err != nil {
-			t.Errorf("MiredToKelvin(%d) error = %v", tt.mired, err)
-			continue
-		}
-		if got != tt.kelvin {
-			t.Errorf("MiredToKelvin(%d) = %d, want %d", tt.mired, got, tt.kelvin)
-		}
-	}
-	for _, mired := range []int{142, 345} {
-		if _, err := light.MiredToKelvin(mired); err == nil {
-			t.Errorf("MiredToKelvin(%d) error = nil", mired)
-		}
-	}
-}
-
-func TestDisplayKelvinOutsideRangeIsZero(t *testing.T) {
-	for _, mired := range []int{0, 142, 345} {
-		if got := light.DisplayKelvin(mired); got != 0 {
-			t.Errorf("DisplayKelvin(%d) = %d, want 0", mired, got)
-		}
-	}
-}
-
-func TestClientDoesNotFollowRedirects(t *testing.T) {
-	reached := false
-	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		reached = true
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"numberOfLights":1,"lights":[{"on":1,"brightness":10,"temperature":200}]}`))
-	}))
-	defer target.Close()
-	client, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, target.URL, http.StatusFound)
-	}), time.Second)
-	if _, err := client.Get(t.Context()); err == nil {
-		t.Fatal("Get() followed the redirect and read the state of the target")
-	}
-	if reached {
-		t.Error("the redirect target was contacted")
-	}
-}
-
-func TestClientHonoursACancelledContext(t *testing.T) {
-	fake := &fakeLight{state: light.State{On: true, Brightness: 65, Temperature: 222}}
-	client, _ := newTestClient(t, fake, time.Second)
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if _, err := client.Get(ctx); !errors.Is(err, context.Canceled) {
-		t.Errorf("Get() error = %v, want a cancelled context error", err)
-	}
-}
-
-func TestClientRejectsUnusableDeviceAnswers(t *testing.T) {
 	tests := []struct {
-		name string
-		fake *fakeLight
-		want string
+		name    string
+		mired   int
+		wantErr string
 	}{
+		{name: "minimum", mired: MinTemperature},
+		{name: "middle of the range", mired: 222},
+		{name: "maximum", mired: MaxTemperature},
 		{
-			name: "no lights",
-			fake: &fakeLight{rawBody: `{"numberOfLights":1,"lights":[]}`},
-			want: "response contains no lights",
+			name:  "below the range",
+			mired: MinTemperature - 1,
+			wantErr: fmt.Sprintf(
+				"temperature %d is outside %d-%d mireds",
+				MinTemperature-1,
+				MinTemperature,
+				MaxTemperature,
+			),
 		},
 		{
-			name: "invalid power value",
-			fake: &fakeLight{rawBody: `{"numberOfLights":1,"lights":[{"on":2,"brightness":50,"temperature":222}]}`},
-			want: "invalid power value 2",
-		},
-		{
-			name: "brightness out of range",
-			fake: &fakeLight{rawBody: `{"numberOfLights":1,"lights":[{"on":1,"brightness":200,"temperature":222}]}`},
-			want: "invalid light state: brightness 200 is outside 0-100",
-		},
-		{
-			name: "temperature out of range",
-			fake: &fakeLight{rawBody: `{"numberOfLights":1,"lights":[{"on":1,"brightness":50,"temperature":100}]}`},
-			want: "invalid light state: temperature 100 is outside 143-344 mireds",
-		},
-		{
-			name: "empty body",
-			fake: &fakeLight{status: http.StatusNoContent},
-			want: "decode response",
+			name:  "above the range",
+			mired: MaxTemperature + 1,
+			wantErr: fmt.Sprintf(
+				"temperature %d is outside %d-%d mireds",
+				MaxTemperature+1,
+				MinTemperature,
+				MaxTemperature,
+			),
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			client, _ := newTestClient(t, tt.fake, time.Second)
-			_, err := client.Get(t.Context())
-			if err == nil {
-				t.Fatal("Get() error = nil")
+			err := ValidateMireds(tt.mired)
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("ValidateMireds(%d) = %v, want nil", tt.mired, err)
+				}
+				return
 			}
-			if !strings.Contains(err.Error(), tt.want) {
-				t.Errorf("Get() error = %q, want it to mention %q", err, tt.want)
+			if err == nil {
+				t.Fatalf("ValidateMireds(%d) = nil, want %q", tt.mired, tt.wantErr)
+			}
+			if err.Error() != tt.wantErr {
+				t.Errorf("ValidateMireds(%d) = %q, want %q", tt.mired, err, tt.wantErr)
 			}
 		})
 	}
 }
 
-func TestRangeValidation(t *testing.T) {
-	for _, mired := range []int{142, 345} {
-		if _, err := light.MiredToKelvin(mired); err == nil {
-			t.Errorf("MiredToKelvin(%d) error = nil", mired)
-		}
+func TestMiredToKelvin(t *testing.T) {
+	tests := []struct {
+		name    string
+		mired   int
+		want    int
+		wantErr string
+	}{
+		{name: "minimum", mired: MinTemperature, want: 6993},
+		{name: "middle of the range", mired: 222, want: 4505},
+		{name: "maximum", mired: MaxTemperature, want: 2907},
+		{
+			name:  "below the range",
+			mired: MinTemperature - 1,
+			wantErr: fmt.Sprintf(
+				"temperature %d is outside %d-%d mireds",
+				MinTemperature-1,
+				MinTemperature,
+				MaxTemperature,
+			),
+		},
+		{
+			name:  "above the range",
+			mired: MaxTemperature + 1,
+			wantErr: fmt.Sprintf(
+				"temperature %d is outside %d-%d mireds",
+				MaxTemperature+1,
+				MinTemperature,
+				MaxTemperature,
+			),
+		},
 	}
-	for _, brightness := range []int{-1, 101} {
-		if err := light.ValidateBrightness(brightness); err == nil {
-			t.Errorf("ValidateBrightness(%d) error = nil", brightness)
-		}
-	}
-	for _, valid := range []light.State{
-		{On: true, Brightness: 0, Temperature: 143},
-		{On: false, Brightness: 100, Temperature: 344},
-	} {
-		if err := valid.Validate(); err != nil {
-			t.Errorf("State.Validate(%+v) = %v", valid, err)
-		}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := MiredToKelvin(tt.mired)
+			if tt.wantErr != "" {
+				if err == nil {
+					t.Fatalf("MiredToKelvin(%d) = %d, want the error %q", tt.mired, got, tt.wantErr)
+				}
+				if err.Error() != tt.wantErr {
+					t.Errorf("MiredToKelvin(%d) error = %q, want %q", tt.mired, err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("MiredToKelvin(%d) error = %v, want nil", tt.mired, err)
+			}
+			if got != tt.want {
+				t.Errorf("MiredToKelvin(%d) = %d, want %d", tt.mired, got, tt.want)
+			}
+		})
 	}
 }
 
-func TestStateValidateRejectsOutOfRangeValues(t *testing.T) {
-	for _, tt := range []struct {
+func TestDisplayKelvin(t *testing.T) {
+	tests := []struct {
 		name  string
-		state light.State
-		want  string
+		mired int
+		want  int
+	}{
+		{name: "minimum", mired: MinTemperature, want: 7000},
+		{name: "middle of the range", mired: 222, want: 4500},
+		{name: "maximum", mired: MaxTemperature, want: 2900},
+		{name: "rounded up to the next hundred", mired: 160, want: 6300},
+		{name: "rounded up to the next hundred of a warm light", mired: 170, want: 5900},
+		{name: "already a multiple of a hundred", mired: 250, want: 4000},
+		{name: "below the range", mired: MinTemperature - 1, want: 0},
+		{name: "above the range", mired: MaxTemperature + 1, want: 0},
+		{name: "zero", mired: 0, want: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := DisplayKelvin(tt.mired); got != tt.want {
+				t.Errorf("DisplayKelvin(%d) = %d, want %d", tt.mired, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestNew(t *testing.T) {
+	t.Run("default port when the port is zero", func(t *testing.T) {
+		client := New("192.0.2.50", 0, time.Second)
+		want := fmt.Sprintf("http://192.0.2.50:%d/elgato/lights", DefaultPort)
+		if client.endpoint != want {
+			t.Errorf("client endpoint = %q, want %q", client.endpoint, want)
+		}
+	})
+
+	t.Run("endpoint built from the host and the port", func(t *testing.T) {
+		client := New("192.0.2.50", 8080, time.Second)
+		want := "http://192.0.2.50:8080/elgato/lights"
+		if client.endpoint != want {
+			t.Errorf("client endpoint = %q, want %q", client.endpoint, want)
+		}
+	})
+
+	t.Run("keeps the requested timeout", func(t *testing.T) {
+		client := New("192.0.2.50", DefaultPort, 3*time.Second)
+		if client.http.Timeout != 3*time.Second {
+			t.Errorf("client timeout = %v, want %v", client.http.Timeout, 3*time.Second)
+		}
+	})
+
+	t.Run("does not follow a redirect", func(t *testing.T) {
+		reached := false
+		target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			reached = true
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"numberOfLights":1,"lights":[{"on":1,"brightness":10,"temperature":200}]}`))
+		}))
+		t.Cleanup(target.Close)
+		redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, target.URL, http.StatusFound)
+		}))
+		t.Cleanup(redirect.Close)
+
+		host, port := addressOf(t, redirect.URL)
+		client := New(host, port, time.Second)
+		if _, err := client.Get(t.Context()); err == nil {
+			t.Fatal("Get() followed the redirect and read the state of the target")
+		}
+		if reached {
+			t.Error("the redirect target was contacted")
+		}
+	})
+}
+
+// addressOf splits the address of a test server into its host and its port.
+func addressOf(t *testing.T, url string) (string, int) {
+	t.Helper()
+	host, portText, ok := strings.Cut(strings.TrimPrefix(url, "http://"), ":")
+	if !ok {
+		t.Fatalf("address %q has no port", url)
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil {
+		t.Fatalf("port %q is not a number: %v", portText, err)
+	}
+	return host, port
+}
+
+func TestNewTransport(t *testing.T) {
+	t.Run("carries no proxy even when the environment names one", func(t *testing.T) {
+		t.Setenv("HTTP_PROXY", "http://127.0.0.1:9")
+		t.Setenv("HTTPS_PROXY", "http://127.0.0.1:9")
+
+		transport := newTransport()
+		if transport == nil {
+			t.Fatal("newTransport() = nil")
+		}
+		if transport.Proxy != nil {
+			t.Error("the transport has a Proxy function; a proxy in the environment could intercept light requests")
+		}
+		client := New("192.0.2.50", DefaultPort, time.Second)
+		used, ok := client.http.Transport.(*http.Transport)
+		if !ok {
+			t.Fatalf("the client transport has type %T, want *http.Transport", client.http.Transport)
+		}
+		if used.Proxy != nil {
+			t.Error(
+				"the client transport has a Proxy function; a proxy in the environment could intercept light requests",
+			)
+		}
+	})
+
+	t.Run("leaves the default transport of the process untouched", func(t *testing.T) {
+		base, ok := http.DefaultTransport.(*http.Transport)
+		if !ok {
+			t.Fatalf("http.DefaultTransport has type %T, want *http.Transport", http.DefaultTransport)
+		}
+		transport := newTransport()
+		if transport == base {
+			t.Error("newTransport() returned the default transport; mutating it would affect the whole process")
+		}
+		if base.Proxy == nil {
+			t.Error("the default transport lost its proxy support")
+		}
+	})
+
+	t.Run("falls back to a plain transport", func(t *testing.T) {
+		original := http.DefaultTransport
+		t.Cleanup(func() { http.DefaultTransport = original })
+		http.DefaultTransport = roundTripperFunc(func(*http.Request) (*http.Response, error) {
+			return nil, http.ErrUseLastResponse
+		})
+
+		transport := newTransport()
+		if transport == nil {
+			t.Fatal("newTransport() = nil")
+		}
+		if transport.Proxy != nil {
+			t.Error(
+				"the fallback transport has a Proxy function; a proxy in the environment could intercept light requests",
+			)
+		}
+	})
+}
+
+// roundTripperFunc adapts a function to the http.RoundTripper interface.
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
+}
+
+func TestClientValidate(t *testing.T) {
+	tests := []struct {
+		name    string
+		host    string
+		wantErr error
+	}{
+		{name: "a host is accepted", host: "192.0.2.50"},
+		{name: "an empty host is refused", host: "", wantErr: errEmptyHost},
+		{name: "a blank host is refused", host: "   ", wantErr: errEmptyHost},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := New(tt.host, DefaultPort, time.Second)
+			err := client.validate()
+			if tt.wantErr == nil {
+				if err != nil {
+					t.Fatalf("Client.validate() = %v, want nil", err)
+				}
+				return
+			}
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("Client.validate() = %v, want %v", err, tt.wantErr)
+			}
+			if err.Error() != tt.wantErr.Error() {
+				t.Errorf("Client.validate() = %q, want %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestStateFromWire(t *testing.T) {
+	tests := []struct {
+		name    string
+		wire    wireLight
+		want    State
+		wantErr string
 	}{
 		{
-			name:  "brightness too low",
-			state: light.State{On: true, Brightness: -1, Temperature: 222},
-			want:  "brightness -1 is outside 0-100",
+			name: "a valid answer",
+			wire: wireLight{On: 1, Brightness: 50, Temperature: 222},
+			want: State{On: true, Brightness: 50, Temperature: 222},
 		},
 		{
-			name:  "brightness too high",
-			state: light.State{On: true, Brightness: 101, Temperature: 222},
-			want:  "brightness 101 is outside 0-100",
+			name: "a light that is off",
+			wire: wireLight{On: 0, Brightness: 0, Temperature: MinTemperature},
+			want: State{On: false, Brightness: 0, Temperature: MinTemperature},
 		},
 		{
-			name:  "temperature too low",
-			state: light.State{On: true, Brightness: 50, Temperature: 142},
-			want:  "temperature 142 is outside 143-344 mireds",
+			name:    "an invalid power value",
+			wire:    wireLight{On: 2, Brightness: 50, Temperature: 222},
+			wantErr: "invalid power value 2",
 		},
 		{
-			name:  "temperature too high",
-			state: light.State{On: true, Brightness: 50, Temperature: 345},
-			want:  "temperature 345 is outside 143-344 mireds",
+			name: "a brightness below the range",
+			wire: wireLight{On: 1, Brightness: MinBrightness - 1, Temperature: 222},
+			wantErr: fmt.Sprintf(
+				"invalid light state: brightness %d is outside %d-%d",
+				MinBrightness-1,
+				MinBrightness,
+				MaxBrightness,
+			),
 		},
-	} {
+		{
+			name: "a brightness above the range",
+			wire: wireLight{On: 1, Brightness: MaxBrightness + 1, Temperature: 222},
+			wantErr: fmt.Sprintf(
+				"invalid light state: brightness %d is outside %d-%d",
+				MaxBrightness+1,
+				MinBrightness,
+				MaxBrightness,
+			),
+		},
+		{
+			name: "a temperature below the range",
+			wire: wireLight{On: 1, Brightness: 50, Temperature: MinTemperature - 1},
+			wantErr: fmt.Sprintf(
+				"invalid light state: temperature %d is outside %d-%d mireds",
+				MinTemperature-1,
+				MinTemperature,
+				MaxTemperature,
+			),
+		},
+		{
+			name: "a temperature above the range",
+			wire: wireLight{On: 1, Brightness: 50, Temperature: MaxTemperature + 1},
+			wantErr: fmt.Sprintf(
+				"invalid light state: temperature %d is outside %d-%d mireds",
+				MaxTemperature+1,
+				MinTemperature,
+				MaxTemperature,
+			),
+		},
+	}
+	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := tt.state.Validate()
-			if err == nil {
-				t.Fatalf("State.Validate(%+v) = nil, want an error", tt.state)
+			got, err := stateFromWire(tt.wire)
+			if tt.wantErr != "" {
+				if err == nil {
+					t.Fatalf("stateFromWire(%+v) = %+v, want the error %q", tt.wire, got, tt.wantErr)
+				}
+				if err.Error() != tt.wantErr {
+					t.Errorf("stateFromWire(%+v) error = %q, want %q", tt.wire, err, tt.wantErr)
+				}
+				return
 			}
-			if err.Error() != tt.want {
-				t.Errorf("State.Validate(%+v) = %q, want %q", tt.state, err, tt.want)
+			if err != nil {
+				t.Fatalf("stateFromWire(%+v) error = %v, want nil", tt.wire, err)
+			}
+			if got != tt.want {
+				t.Errorf("stateFromWire(%+v) = %+v, want %+v", tt.wire, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestClientGet(t *testing.T) {
+	reported := testutil.LightState{On: true, Brightness: 65, Temperature: 222}
+	tests := []struct {
+		name       string
+		host       string
+		emptyHost  bool
+		port       int
+		timeout    time.Duration
+		cancelled  bool
+		setup      func(fake *testutil.LightServer)
+		want       State
+		wantErr    string
+		wantPrefix string
+		wantErrIs  error
+	}{
+		{
+			name: "the state the device reports",
+			want: State{On: true, Brightness: 65, Temperature: 222},
+		},
+		{
+			name:    "a non-2xx status",
+			setup:   func(fake *testutil.LightServer) { fake.SetStatus(http.StatusInternalServerError) },
+			wantErr: "GET lights: unexpected HTTP status 500 Internal Server Error",
+		},
+		{
+			name:       "a malformed body",
+			setup:      func(fake *testutil.LightServer) { fake.SetMalformed(true) },
+			wantPrefix: "GET lights: decode response:",
+		},
+		{
+			name:       "an empty body",
+			setup:      func(fake *testutil.LightServer) { fake.SetStatus(http.StatusNoContent) },
+			wantPrefix: "GET lights: decode response:",
+		},
+		{
+			name:    "a body without lights",
+			setup:   func(fake *testutil.LightServer) { fake.SetRawBody(`{"lights":[]}`) },
+			wantErr: "GET lights: response contains no lights",
+		},
+		{
+			name: "a body the client cannot decode",
+			setup: func(fake *testutil.LightServer) {
+				fake.SetRawBody(`{"lights":[{"on":2,"brightness":50,"temperature":222}]}`)
+			},
+			wantErr: "GET lights: invalid power value 2",
+		},
+		{
+			name:      "an empty host",
+			emptyHost: true,
+			wantErrIs: errEmptyHost,
+		},
+		{
+			name:      "a cancelled context",
+			cancelled: true,
+			wantErrIs: context.Canceled,
+		},
+		{
+			name:      "a timeout",
+			timeout:   20 * time.Millisecond,
+			setup:     func(fake *testutil.LightServer) { fake.SetDelay(200) },
+			wantErrIs: context.DeadlineExceeded,
+		},
+		{
+			name:       "a host that cannot form an URL",
+			host:       "bad host",
+			port:       DefaultPort,
+			wantPrefix: "create GET request: ",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := testutil.NewLightServer(t, reported)
+			if tt.setup != nil {
+				tt.setup(fake)
+			}
+			host, port := fake.Host(), fake.Port()
+			if tt.emptyHost {
+				host = ""
+			}
+			if tt.host != "" {
+				host = tt.host
+			}
+			if tt.port != 0 {
+				port = tt.port
+			}
+			timeout := tt.timeout
+			if timeout == 0 {
+				timeout = time.Second
+			}
+			client := New(host, port, timeout)
+
+			ctx := t.Context()
+			if tt.cancelled {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithCancel(ctx)
+				cancel()
+			}
+
+			got, err := client.Get(ctx)
+			switch {
+			case tt.wantErrIs != nil:
+				if !errors.Is(err, tt.wantErrIs) {
+					t.Fatalf("Client.Get() error = %v, want %v", err, tt.wantErrIs)
+				}
+			case tt.wantErr != "":
+				if err == nil {
+					t.Fatalf("Client.Get() = %+v, want the error %q", got, tt.wantErr)
+				}
+				if err.Error() != tt.wantErr {
+					t.Errorf("Client.Get() error = %q, want %q", err, tt.wantErr)
+				}
+			case tt.wantPrefix != "":
+				if err == nil {
+					t.Fatalf("Client.Get() = %+v, want an error starting with %q", got, tt.wantPrefix)
+				}
+				if !strings.HasPrefix(err.Error(), tt.wantPrefix) {
+					t.Errorf("Client.Get() error = %q, want it to start with %q", err, tt.wantPrefix)
+				}
+			default:
+				if err != nil {
+					t.Fatalf("Client.Get() error = %v, want nil", err)
+				}
+				if got != tt.want {
+					t.Errorf("Client.Get() = %+v, want %+v", got, tt.want)
+				}
+			}
+		})
+	}
+}
+
+func TestDecodeState(t *testing.T) {
+	// A recorder gives a response with a body the decoder can read.
+	response := func(body string) *http.Response {
+		recorder := httptest.NewRecorder()
+		_, _ = recorder.Body.WriteString(body)
+		return recorder.Result()
+	}
+
+	tests := []struct {
+		name      string
+		operation string
+		body      string
+		want      State
+		wantErr   string
+	}{
+		{
+			name:      "a valid answer",
+			operation: "GET",
+			body:      `{"lights":[{"on":1,"brightness":50,"temperature":222}]}`,
+			want:      State{On: true, Brightness: 50, Temperature: 222},
+		},
+		{
+			name:      "the operation is named in the message",
+			operation: "READ",
+			body:      `{"lights":[]}`,
+			wantErr:   "READ lights: response contains no lights",
+		},
+		{
+			name:      "an empty list of lights",
+			operation: "GET",
+			body:      `{"lights":[]}`,
+			wantErr:   "GET lights: response contains no lights",
+		},
+		{
+			name:      "an invalid state",
+			operation: "GET",
+			body:      `{"lights":[{"on":2,"brightness":50,"temperature":222}]}`,
+			wantErr:   "GET lights: invalid power value 2",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := decodeState(response(tt.body), tt.operation)
+			if tt.wantErr != "" {
+				if err == nil {
+					t.Fatalf("decodeState() = %+v, want the error %q", got, tt.wantErr)
+				}
+				if err.Error() != tt.wantErr {
+					t.Errorf("decodeState() error = %q, want %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("decodeState() error = %v, want nil", err)
+			}
+			if got != tt.want {
+				t.Errorf("decodeState() = %+v, want %+v", got, tt.want)
 			}
 		})
 	}
