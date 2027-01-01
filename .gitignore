@@ -1,6 +1,10 @@
 .atl/
 node_modules/
 
+# Local working documents. They track the work in progress and stay out of
+# the repository: the Engram mirror is the canonical copy.
+/odd/
+
 # Build output
 /dist/
 # `go build ./cmd/elgato-keylight` writes the binary to the repository root.
