@@ -27,11 +27,10 @@ const (
 
 // Device describes one known light, independently of its current HTTP state.
 type Device struct {
-	ID     string
-	Name   string
-	Host   string
-	Port   int
-	Pinned bool
+	ID   string
+	Name string
+	Host string
+	Port int
 }
 
 // Discoverer performs one discovery scan.
@@ -271,17 +270,11 @@ func DirectDevice(address string) (Device, error) {
 	if host == "" {
 		return Device{}, fmt.Errorf("invalid host %q", address)
 	}
-	return Device{ID: fallbackID(host, port), Name: host, Host: host, Port: port, Pinned: true}, nil
+	return Device{ID: fallbackID(host, port), Name: host, Host: host, Port: port}, nil
 }
 
 func fallbackID(host string, port int) string {
 	return net.JoinHostPort(host, strconv.Itoa(port))
-}
-
-// HasStableID reports whether the device carries an mDNS hardware id instead
-// of the host:port fallback.
-func HasStableID(device Device) bool {
-	return device.ID != "" && device.ID != fallbackID(device.Host, device.Port)
 }
 
 // Merge applies configured host pins and ids to discovered devices. A
@@ -354,7 +347,6 @@ func Merge(cfg config.Config, discovered []Device) []Device {
 		if device.Name == "" {
 			device.Name = device.Host
 		}
-		device.Pinned = true
 		// A second discovery entry with the same stable id is the same light.
 		filtered := remaining[:0]
 		for _, candidate := range remaining {

@@ -30,8 +30,8 @@ type Config struct {
 	Devices []Device `toml:"devices"`
 }
 
-// DefaultPath returns the configuration path for the current environment.
-func DefaultPath() (string, error) {
+// defaultPath returns the configuration path for the current environment.
+func defaultPath() (string, error) {
 	if path := os.Getenv(EnvironmentConfig); path != "" {
 		return path, nil
 	}
@@ -48,7 +48,7 @@ func DefaultPath() (string, error) {
 // environment and never the one of the process.
 func DefaultPathFrom(environment map[string]string) (string, error) {
 	if environment == nil {
-		return DefaultPath()
+		return defaultPath()
 	}
 	if path := environment[EnvironmentConfig]; path != "" {
 		return path, nil

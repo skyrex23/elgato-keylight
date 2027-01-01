@@ -29,13 +29,13 @@ func TestMergeConfigAndDiscovery(t *testing.T) {
 	for _, device := range got {
 		byID[device.ID] = device
 	}
-	if pinned := byID["one"]; pinned.Host != "192.0.2.10" || pinned.Name != "Discovered one" || !pinned.Pinned {
+	if pinned := byID["one"]; pinned.Host != "192.0.2.10" || pinned.Name != "Discovered one" {
 		t.Fatalf("pinned device = %+v", pinned)
 	}
-	if adopted := byID["two"]; adopted.Host != "192.0.2.20" || adopted.Name != "Studio mDNS" || !adopted.Pinned {
+	if adopted := byID["two"]; adopted.Host != "192.0.2.20" || adopted.Name != "Studio mDNS" {
 		t.Fatalf("id-only device = %+v", adopted)
 	}
-	if spare := byID["three"]; spare.Pinned {
+	if spare := byID["three"]; spare.Host != "192.0.2.30" {
 		t.Fatalf("spare = %+v", spare)
 	}
 }
@@ -52,7 +52,7 @@ func TestMergeMatchesConfiguredIDCaseInsensitively(t *testing.T) {
 		t.Fatalf("Merge() returned %d devices, want the configured device once: %+v", len(merged), merged)
 	}
 	device := merged[0]
-	if device.Host != "192.0.2.10" || device.Name != "Studio" || !device.Pinned {
+	if device.Host != "192.0.2.10" || device.Name != "Studio" {
 		t.Fatalf("Merge() device = %+v", device)
 	}
 }
@@ -71,8 +71,8 @@ func TestMergeMatchesIDOnlyConfigCaseInsensitively(t *testing.T) {
 	if merged[0].Host != "192.0.2.20" || merged[0].Name != "Studio" {
 		t.Fatalf("Merge() device = %+v", merged[0])
 	}
-	if !merged[0].Pinned || merged[0].ID != "SERIAL-1" {
-		t.Fatalf("Merge() device = %+v, want the configured id and a pinned device", merged[0])
+	if merged[0].ID != "SERIAL-1" {
+		t.Fatalf("Merge() device = %+v, want the configured id", merged[0])
 	}
 }
 

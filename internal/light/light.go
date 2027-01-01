@@ -2,7 +2,6 @@
 package light
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,8 +20,6 @@ const (
 	MaxBrightness  = 100
 	MinTemperature = 143
 	MaxTemperature = 344
-	MinKelvin      = 2900
-	MaxKelvin      = 7000
 )
 
 // State is the complete state accepted by the light's HTTP API. Temperature is
@@ -58,15 +55,6 @@ func ValidateMireds(mired int) error {
 		return fmt.Errorf("temperature %d is outside %d-%d mireds", mired, MinTemperature, MaxTemperature)
 	}
 	return nil
-}
-
-// KelvinToMired converts and rounds a supported color temperature.
-func KelvinToMired(kelvin int) (int, error) {
-	if kelvin < MinKelvin || kelvin > MaxKelvin {
-		return 0, fmt.Errorf("temperature %d is outside %d-%d K", kelvin, MinKelvin, MaxKelvin)
-	}
-	mired := int(math.Round(1e6 / float64(kelvin)))
-	return min(max(mired, MinTemperature), MaxTemperature), nil
 }
 
 // MiredToKelvin converts a supported light temperature to kelvin.
@@ -141,22 +129,13 @@ func (c *Client) validate() error {
 }
 
 type wirePayload struct {
-	NumberOfLights int         `json:"numberOfLights"`
-	Lights         []wireLight `json:"lights"`
+	Lights []wireLight `json:"lights"`
 }
 
 type wireLight struct {
 	On          int `json:"on"`
 	Brightness  int `json:"brightness"`
 	Temperature int `json:"temperature"`
-}
-
-func stateToWire(state State) wireLight {
-	on := 0
-	if state.On {
-		on = 1
-	}
-	return wireLight{On: on, Brightness: state.Brightness, Temperature: state.Temperature}
 }
 
 func stateFromWire(state wireLight) (State, error) {
@@ -188,35 +167,6 @@ func (c *Client) Get(ctx context.Context) (State, error) {
 		return State{}, fmt.Errorf("GET lights: unexpected HTTP status %s", resp.Status)
 	}
 	return decodeState(resp, "GET")
-}
-
-// Put writes a complete light object and returns the state confirmed by the
-// device. Callers perform a GET first when modifying only part of the state.
-func (c *Client) Put(ctx context.Context, state State) (State, error) {
-	if err := state.Validate(); err != nil {
-		return State{}, err
-	}
-	if err := c.validate(); err != nil {
-		return State{}, err
-	}
-	body, err := json.Marshal(wirePayload{NumberOfLights: 1, Lights: []wireLight{stateToWire(state)}})
-	if err != nil {
-		return State{}, fmt.Errorf("encode lights: %w", err)
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.endpoint, bytes.NewReader(body))
-	if err != nil {
-		return State{}, fmt.Errorf("create PUT request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return State{}, fmt.Errorf("PUT lights: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return State{}, fmt.Errorf("PUT lights: unexpected HTTP status %s", resp.Status)
-	}
-	return decodeState(resp, "PUT")
 }
 
 func decodeState(resp *http.Response, operation string) (State, error) {
