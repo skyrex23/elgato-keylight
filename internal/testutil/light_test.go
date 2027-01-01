@@ -1,4 +1,4 @@
-package testutil_test
+package testutil
 
 import (
 	"encoding/json"
@@ -6,12 +6,10 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-
-	"github.com/skyrex23/elgato-keylight/internal/testutil"
 )
 
 func TestLightServerReportsItsState(t *testing.T) {
-	fake := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 65, Temperature: 222})
+	fake := NewLightServer(t, LightState{On: true, Brightness: 65, Temperature: 222})
 	response, err := http.Get("http://" + fake.Address() + "/elgato/lights")
 	if err != nil {
 		t.Fatalf("GET error = %v", err)
@@ -37,7 +35,7 @@ func TestLightServerReportsItsState(t *testing.T) {
 }
 
 func TestLightServerRecordsRequests(t *testing.T) {
-	fake := testutil.NewLightServer(t, testutil.LightState{})
+	fake := NewLightServer(t, LightState{})
 	response, err := http.Post(
 		"http://"+fake.Address()+"/elgato/lights",
 		"application/json",
@@ -69,7 +67,7 @@ type lightPayload struct {
 }
 
 func TestLightServerAppliesAPut(t *testing.T) {
-	fake := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 10, Temperature: 200})
+	fake := NewLightServer(t, LightState{On: false, Brightness: 10, Temperature: 200})
 	body := `{"numberOfLights":1,"lights":[{"on":1,"brightness":42,"temperature":250}]}`
 
 	request, err := http.NewRequest(
@@ -100,14 +98,14 @@ func TestLightServerAppliesAPut(t *testing.T) {
 	if got := payload.Lights[0]; got.On != 1 || got.Brightness != 42 || got.Temperature != 250 {
 		t.Errorf("light = %+v, want on with brightness 42 and temperature 250", got)
 	}
-	want := testutil.LightState{On: true, Brightness: 42, Temperature: 250}
+	want := LightState{On: true, Brightness: 42, Temperature: 250}
 	if got := fake.State(); got != want {
 		t.Errorf("State() = %+v, want %+v", got, want)
 	}
 }
 
 func TestLightServerRecordsAPut(t *testing.T) {
-	fake := testutil.NewLightServer(t, testutil.LightState{})
+	fake := NewLightServer(t, LightState{})
 	body := `{"numberOfLights":1,"lights":[{"on":1,"brightness":42,"temperature":250}]}`
 
 	request, err := http.NewRequest(
@@ -139,7 +137,7 @@ func TestLightServerRecordsAPut(t *testing.T) {
 }
 
 func TestLightServerRejectsAPutWithoutLights(t *testing.T) {
-	fake := testutil.NewLightServer(t, testutil.LightState{})
+	fake := NewLightServer(t, LightState{})
 	request, err := http.NewRequest(
 		http.MethodPut,
 		"http://"+fake.Address()+"/elgato/lights",
@@ -159,7 +157,7 @@ func TestLightServerRejectsAPutWithoutLights(t *testing.T) {
 }
 
 func TestLightServerRejectsAPutWithInvalidPowerValue(t *testing.T) {
-	fake := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 65, Temperature: 222})
+	fake := NewLightServer(t, LightState{On: true, Brightness: 65, Temperature: 222})
 	request, err := http.NewRequest(
 		http.MethodPut,
 		"http://"+fake.Address()+"/elgato/lights",
@@ -183,15 +181,15 @@ func TestLightServerRejectsAPutWithInvalidPowerValue(t *testing.T) {
 	if got, want := string(body), "invalid power value 2\n"; got != want {
 		t.Errorf("body = %q, want %q", got, want)
 	}
-	want := testutil.LightState{On: true, Brightness: 65, Temperature: 222}
+	want := LightState{On: true, Brightness: 65, Temperature: 222}
 	if got := fake.State(); got != want {
 		t.Errorf("State() = %+v, want %+v", got, want)
 	}
 }
 
 func TestLightServerSetState(t *testing.T) {
-	fake := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 10, Temperature: 200})
-	want := testutil.LightState{On: true, Brightness: 80, Temperature: 300}
+	fake := NewLightServer(t, LightState{On: false, Brightness: 10, Temperature: 200})
+	want := LightState{On: true, Brightness: 80, Temperature: 300}
 	fake.SetState(want)
 
 	if got := fake.State(); got != want {
@@ -216,7 +214,7 @@ func TestLightServerSetState(t *testing.T) {
 }
 
 func TestLightServerReportsTheWireFormatOfTheDevice(t *testing.T) {
-	fake := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 65, Temperature: 222})
+	fake := NewLightServer(t, LightState{On: true, Brightness: 65, Temperature: 222})
 	response, err := http.Get("http://" + fake.Address() + "/elgato/lights")
 	if err != nil {
 		t.Fatalf("GET error = %v", err)
@@ -255,7 +253,7 @@ func TestLightServerReportsTheWireFormatOfTheDevice(t *testing.T) {
 }
 
 func TestLightServerAcceptsBrightnessOutsideTheDeviceRange(t *testing.T) {
-	fake := testutil.NewLightServer(t, testutil.LightState{})
+	fake := NewLightServer(t, LightState{})
 	request, err := http.NewRequest(
 		http.MethodPut,
 		"http://"+fake.Address()+"/elgato/lights",
@@ -274,14 +272,14 @@ func TestLightServerAcceptsBrightnessOutsideTheDeviceRange(t *testing.T) {
 	}
 	// The fake does not enforce the ranges the device enforces: it is a scripted
 	// responder, and internal/light is the layer that rejects those values.
-	want := testutil.LightState{On: true, Brightness: 999, Temperature: 500}
+	want := LightState{On: true, Brightness: 999, Temperature: 500}
 	if got := fake.State(); got != want {
 		t.Errorf("State() = %+v, want %+v", got, want)
 	}
 }
 
 func TestLightServerRejectsOtherPaths(t *testing.T) {
-	fake := testutil.NewLightServer(t, testutil.LightState{})
+	fake := NewLightServer(t, LightState{})
 	response, err := http.Get("http://" + fake.Address() + "/other")
 	if err != nil {
 		t.Fatalf("GET error = %v", err)
@@ -293,7 +291,7 @@ func TestLightServerRejectsOtherPaths(t *testing.T) {
 }
 
 func TestLightServerRejectsOtherMethods(t *testing.T) {
-	fake := testutil.NewLightServer(t, testutil.LightState{})
+	fake := NewLightServer(t, LightState{})
 	response, err := http.Post(
 		"http://"+fake.Address()+"/elgato/lights",
 		"application/json",
