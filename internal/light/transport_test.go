@@ -2,6 +2,7 @@ package light
 
 import (
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -43,6 +44,43 @@ func TestClientTimeoutUnchanged(t *testing.T) {
 	if client.http.Timeout != 3*time.Second {
 		t.Fatalf("client timeout = %v, want %v", client.http.Timeout, 3*time.Second)
 	}
+}
+
+// TestNewUsesTheDefaultPortWhenNoPortIsGiven proves that a client built
+// without an explicit port reaches the light on the documented port.
+func TestNewUsesTheDefaultPortWhenNoPortIsGiven(t *testing.T) {
+	client := New("192.0.2.50", 0, time.Second)
+	want := "http://192.0.2.50:" + strconv.Itoa(DefaultPort) + "/elgato/lights"
+	if client.endpoint != want {
+		t.Fatalf("client endpoint = %q, want %q", client.endpoint, want)
+	}
+}
+
+// TestNewTransportFallsBackToAPlainTransport proves that the transport keeps
+// working when the process-wide default is not an *http.Transport.
+func TestNewTransportFallsBackToAPlainTransport(t *testing.T) {
+	original := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = original })
+	http.DefaultTransport = roundTripperFunc(func(*http.Request) (*http.Response, error) {
+		return nil, http.ErrUseLastResponse
+	})
+
+	transport := newTransport()
+	if transport == nil {
+		t.Fatal("newTransport() = nil")
+	}
+	if transport.Proxy != nil {
+		t.Fatal(
+			"the fallback transport has a Proxy function; a proxy in the environment could intercept light requests",
+		)
+	}
+}
+
+// roundTripperFunc adapts a function to the http.RoundTripper interface.
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
 }
 
 // TestClientTransportIsNotSharedDefault proves that the client does not mutate

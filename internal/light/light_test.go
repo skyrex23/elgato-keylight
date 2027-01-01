@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -29,18 +30,27 @@ type wirePayload struct {
 }
 
 type fakeLight struct {
-	mu         sync.Mutex
-	state      light.State
-	status     int
-	malformed  bool
-	delay      time.Duration
-	lastPut    *wirePayload
-	stateOnPut *light.State
+	mu              sync.Mutex
+	state           light.State
+	status          int
+	malformed       bool
+	delay           time.Duration
+	rawBody         string
+	adjust          func(light.State) light.State
+	requests        int
+	lastMethod      string
+	lastPath        string
+	lastContentType string
+	lastPut         *wirePayload
 }
 
 func (f *fakeLight) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
-	status, malformed, delay := f.status, f.malformed, f.delay
+	status, malformed, delay, rawBody, adjust := f.status, f.malformed, f.delay, f.rawBody, f.adjust
+	f.requests++
+	f.lastMethod = r.Method
+	f.lastPath = r.URL.Path
+	f.lastContentType = r.Header.Get("Content-Type")
 	f.mu.Unlock()
 	if delay > 0 {
 		time.Sleep(delay)
@@ -51,6 +61,11 @@ func (f *fakeLight) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if malformed {
 		_, _ = w.Write([]byte(`{"lights":`))
+		return
+	}
+	if rawBody != "" {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(rawBody))
 		return
 	}
 	if r.URL.Path != "/elgato/lights" {
@@ -66,12 +81,17 @@ func (f *fakeLight) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		if len(payload.Lights) == 0 {
+			http.Error(w, "the payload contains no lights", http.StatusBadRequest)
+			return
+		}
 		f.mu.Lock()
 		f.lastPut = &payload
-		before := f.state
-		f.stateOnPut = &before
-		f.state = stateFromWire(payload.Lights[0])
-		state := f.state
+		state := stateFromWire(payload.Lights[0])
+		if adjust != nil {
+			state = adjust(state)
+		}
+		f.state = state
 		f.mu.Unlock()
 		f.writeState(w, state)
 	default:
@@ -157,12 +177,13 @@ func TestClientPutSendsFullObjectAndAdoptsResponse(t *testing.T) {
 
 func TestClientErrors(t *testing.T) {
 	tests := []struct {
-		name string
-		fake *fakeLight
+		name        string
+		fake        *fakeLight
+		wantTimeout bool
 	}{
 		{name: "non-2xx", fake: &fakeLight{status: http.StatusInternalServerError}},
 		{name: "malformed JSON", fake: &fakeLight{malformed: true}},
-		{name: "timeout", fake: &fakeLight{delay: 100 * time.Millisecond}},
+		{name: "timeout", fake: &fakeLight{delay: 100 * time.Millisecond}, wantTimeout: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -171,7 +192,7 @@ func TestClientErrors(t *testing.T) {
 			if err == nil {
 				t.Fatal("Get() error = nil")
 			}
-			if tt.name == "timeout" && !errors.Is(err, context.DeadlineExceeded) {
+			if tt.wantTimeout && !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("Get() timeout error = %v", err)
 			}
 		})
@@ -271,11 +292,174 @@ func TestClientDoesNotFollowRedirects(t *testing.T) {
 	client, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, target.URL, http.StatusFound)
 	}), time.Second)
-	if _, err := client.Get(context.Background()); err == nil {
+	if _, err := client.Get(t.Context()); err == nil {
 		t.Fatal("Get() followed the redirect and read the state of the target")
 	}
 	if reached {
 		t.Error("the redirect target was contacted")
+	}
+}
+
+func TestClientPutDoesNotFollowRedirects(t *testing.T) {
+	reached := false
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached = true
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"numberOfLights":1,"lights":[{"on":1,"brightness":10,"temperature":200}]}`))
+	}))
+	defer target.Close()
+	client, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusFound)
+	}), time.Second)
+	if _, err := client.Put(t.Context(), light.State{On: true, Brightness: 50, Temperature: 222}); err == nil {
+		t.Fatal("Put() followed the redirect and wrote the state of the target")
+	}
+	if reached {
+		t.Error("the redirect target was contacted")
+	}
+}
+
+func TestClientPutSendsJSONToTheLightsEndpoint(t *testing.T) {
+	fake := &fakeLight{state: light.State{On: false, Brightness: 20, Temperature: 344}}
+	client, _ := newTestClient(t, fake, time.Second)
+	if _, err := client.Put(t.Context(), light.State{On: true, Brightness: 80, Temperature: 222}); err != nil {
+		t.Fatalf("Put() error = %v", err)
+	}
+	fake.mu.Lock()
+	method, path, contentType := fake.lastMethod, fake.lastPath, fake.lastContentType
+	fake.mu.Unlock()
+	if method != http.MethodPut {
+		t.Errorf("request method = %q, want %q", method, http.MethodPut)
+	}
+	if path != "/elgato/lights" {
+		t.Errorf("request path = %q, want %q", path, "/elgato/lights")
+	}
+	if contentType != "application/json" {
+		t.Errorf("request Content-Type = %q, want %q", contentType, "application/json")
+	}
+}
+
+func TestClientPutRejectsInvalidStateWithoutSendingARequest(t *testing.T) {
+	fake := &fakeLight{state: light.State{On: false, Brightness: 20, Temperature: 344}}
+	client, _ := newTestClient(t, fake, time.Second)
+	_, err := client.Put(t.Context(), light.State{On: true, Brightness: 101, Temperature: 222})
+	if err == nil {
+		t.Fatal("Put() with an invalid brightness returned no error")
+	}
+	if !strings.Contains(err.Error(), "brightness 101 is outside 0-100") {
+		t.Errorf("Put() error = %v, want it to report the invalid brightness", err)
+	}
+	fake.mu.Lock()
+	requests := fake.requests
+	fake.mu.Unlock()
+	if requests != 0 {
+		t.Errorf("the client sent %d requests, want none", requests)
+	}
+	if got := fake.current(); got != (light.State{On: false, Brightness: 20, Temperature: 344}) {
+		t.Errorf("the light state changed to %+v, want it untouched", got)
+	}
+}
+
+func TestClientPutReturnsTheStateConfirmedByTheDevice(t *testing.T) {
+	fake := &fakeLight{
+		state: light.State{On: false, Brightness: 20, Temperature: 344},
+		adjust: func(state light.State) light.State {
+			state.Brightness = 55
+			return state
+		},
+	}
+	client, _ := newTestClient(t, fake, time.Second)
+	got, err := client.Put(t.Context(), light.State{On: true, Brightness: 80, Temperature: 222})
+	if err != nil {
+		t.Fatalf("Put() error = %v", err)
+	}
+	want := light.State{On: true, Brightness: 55, Temperature: 222}
+	if got != want {
+		t.Errorf("Put() = %+v, want the state confirmed by the device %+v", got, want)
+	}
+}
+
+func TestClientPutErrors(t *testing.T) {
+	tests := []struct {
+		name        string
+		fake        *fakeLight
+		wantTimeout bool
+	}{
+		{name: "non-2xx", fake: &fakeLight{status: http.StatusInternalServerError}},
+		{name: "malformed JSON", fake: &fakeLight{malformed: true}},
+		{name: "timeout", fake: &fakeLight{delay: 100 * time.Millisecond}, wantTimeout: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client, _ := newTestClient(t, tt.fake, 20*time.Millisecond)
+			_, err := client.Put(t.Context(), light.State{On: true, Brightness: 50, Temperature: 222})
+			if err == nil {
+				t.Fatal("Put() error = nil")
+			}
+			if tt.wantTimeout && !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("Put() timeout error = %v", err)
+			}
+		})
+	}
+}
+
+func TestClientHonoursACancelledContext(t *testing.T) {
+	fake := &fakeLight{state: light.State{On: true, Brightness: 65, Temperature: 222}}
+	client, _ := newTestClient(t, fake, time.Second)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := client.Get(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("Get() error = %v, want a cancelled context error", err)
+	}
+	state := light.State{On: true, Brightness: 50, Temperature: 222}
+	if _, err := client.Put(ctx, state); !errors.Is(err, context.Canceled) {
+		t.Errorf("Put() error = %v, want a cancelled context error", err)
+	}
+}
+
+func TestClientRejectsUnusableDeviceAnswers(t *testing.T) {
+	tests := []struct {
+		name string
+		fake *fakeLight
+		want string
+	}{
+		{
+			name: "no lights",
+			fake: &fakeLight{rawBody: `{"numberOfLights":1,"lights":[]}`},
+			want: "response contains no lights",
+		},
+		{
+			name: "invalid power value",
+			fake: &fakeLight{rawBody: `{"numberOfLights":1,"lights":[{"on":2,"brightness":50,"temperature":222}]}`},
+			want: "invalid power value 2",
+		},
+		{
+			name: "brightness out of range",
+			fake: &fakeLight{rawBody: `{"numberOfLights":1,"lights":[{"on":1,"brightness":200,"temperature":222}]}`},
+			want: "invalid light state: brightness 200 is outside 0-100",
+		},
+		{
+			name: "temperature out of range",
+			fake: &fakeLight{rawBody: `{"numberOfLights":1,"lights":[{"on":1,"brightness":50,"temperature":100}]}`},
+			want: "invalid light state: temperature 100 is outside 143-344 mireds",
+		},
+		{
+			name: "empty body",
+			fake: &fakeLight{status: http.StatusNoContent},
+			want: "decode response",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client, _ := newTestClient(t, tt.fake, time.Second)
+			_, err := client.Get(t.Context())
+			if err == nil {
+				t.Fatal("Get() error = nil")
+			}
+			if !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("Get() error = %q, want it to mention %q", err, tt.want)
+			}
+		})
 	}
 }
 
