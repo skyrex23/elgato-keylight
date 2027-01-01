@@ -38,8 +38,8 @@ func (s State) Validate() error {
 	if err := ValidateBrightness(s.Brightness); err != nil {
 		return err
 	}
-	if s.Temperature < MinTemperature || s.Temperature > MaxTemperature {
-		return fmt.Errorf("temperature %d is outside %d-%d mireds", s.Temperature, MinTemperature, MaxTemperature)
+	if err := ValidateMireds(s.Temperature); err != nil {
+		return err
 	}
 	return nil
 }
@@ -48,6 +48,14 @@ func (s State) Validate() error {
 func ValidateBrightness(brightness int) error {
 	if brightness < MinBrightness || brightness > MaxBrightness {
 		return fmt.Errorf("brightness %d is outside %d-%d", brightness, MinBrightness, MaxBrightness)
+	}
+	return nil
+}
+
+// ValidateMireds checks a color temperature accepted by the light API.
+func ValidateMireds(mired int) error {
+	if mired < MinTemperature || mired > MaxTemperature {
+		return fmt.Errorf("temperature %d is outside %d-%d mireds", mired, MinTemperature, MaxTemperature)
 	}
 	return nil
 }
@@ -63,8 +71,8 @@ func KelvinToMired(kelvin int) (int, error) {
 
 // MiredToKelvin converts a supported light temperature to kelvin.
 func MiredToKelvin(mired int) (int, error) {
-	if mired < MinTemperature || mired > MaxTemperature {
-		return 0, fmt.Errorf("temperature %d is outside %d-%d mireds", mired, MinTemperature, MaxTemperature)
+	if err := ValidateMireds(mired); err != nil {
+		return 0, err
 	}
 	return int(math.Round(1e6 / float64(mired))), nil
 }
