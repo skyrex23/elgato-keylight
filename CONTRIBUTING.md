@@ -32,9 +32,6 @@ make test
 make race
 ```
 
-`go test ./...` needs no hardware: the lights are faked with an in-process HTTP test server and a fake discoverer. A
-real light on the network is only for manual checks, and only for reading.
-
 The release build stamps the version with `-ldflags`, while a local build reports the revision it was built from.
 
 ## Contribution rules
@@ -47,6 +44,33 @@ with editorconfig-checker.
 
 The rules come from [.editorconfig](.editorconfig), [.prettierrc.json](.prettierrc.json) and
 [.editorconfig-checker.json](.editorconfig-checker.json), so read them before you format anything by hand.
+
+### Tests
+
+`go test ./...` needs no hardware: the lights are faked with an in-process HTTP test server and a fake discoverer. A
+real light on the network is only for manual checks, and only for reading.
+
+Every test file in the repository follows the same pattern.
+
+- **One test file per source file.** `foo.go` is covered by `foo_test.go`, in the same directory. A package with several
+  source files has one test file for each. There are no test files named after a theme.
+- **The test file lives in the package of the code it covers.** A test of `internal/light` is `package light`, not
+  `package light_test`, so the unexported helpers are reachable and the test can be unit-level.
+- **One test function per source function.** The test of `func ValidateMireds(mired int) error` is
+  `func TestValidateMireds(t *testing.T)`. The test of a method is `Test<Type><Method>`, for example `TestClientGet` for
+  `Client.Get`. One test function never covers two source functions.
+- **The test functions follow the order of the code.** In `foo_test.go`, the tests appear in the same order as the
+  functions they cover in `foo.go`. A reader that walks the source file finds each test in the same position.
+- **Every case has a name.** A table-driven test always has a `name` field and runs its cases through `t.Run`, so a
+  failing path is named in the test output.
+- **Every path and every boundary is a case.** Each branch of the function is a case: the success path, each error path,
+  and the values at the edge of every range, one below and one above the accepted values.
+- **The error is asserted exactly.** A message the package owns is compared as a whole string. A wrapped error is
+  checked with `errors.Is`. A substring only appears when the message carries a value that cannot be known, such as an
+  address the test chose.
+- **The shared fakes live in [internal/testutil](internal/testutil).** The fake light answers the HTTP API of a device,
+  so it speaks the JSON of the API and never imports the package that produces it. A fake needed by a single package
+  stays in the test file of that package.
 
 ### Conventions
 
