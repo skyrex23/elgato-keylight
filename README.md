@@ -1,7 +1,7 @@
 # elgato-keylight
 
-Show the state of Elgato Key Light devices on your local network from the command line, with automatic discovery and
-support for several lights.
+Show and control the state of Elgato Key Light devices on your local network from the command line, with automatic
+discovery and support for several lights.
 
 - One static Go binary, no runtime or interpreter.
 - Zero configuration for a single light: lights are found with mDNS.
@@ -43,9 +43,12 @@ make build # dist/elgato-keylight
 
 ```bash
 elgato-keylight status # power, brightness and color temperature
+elgato-keylight on     # turn the selected light on
+elgato-keylight off    # turn the selected light off
+elgato-keylight toggle # switch the selected light on or off
 ```
 
-The status command prints one line:
+`status`, `on`, `off` and `toggle` print one line:
 
 ```text
 Power: on | Brightness: 50% | Color temperature: 4500 K
@@ -128,7 +131,8 @@ host = "192.0.2.50"
 
 - **Discovery:** an mDNS query for `_elg._tcp.local.` (up to three attempts, at most 3 s). Lights answer with their
   name, address, port and hardware id.
-- **Control:** HTTP `GET http://<host>:9123/elgato/lights` reads the state of a light.
+- **Control:** HTTP `GET`/`PUT http://<host>:9123/elgato/lights`. Writes send the full state of the light (read, change,
+  write), so no field is reset by accident.
 
 ## Troubleshooting
 

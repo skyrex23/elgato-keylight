@@ -58,6 +58,9 @@ const usageText = `Usage: elgato-keylight [flags] COMMAND [flags]
 
 Commands:
   status     Show the selected light's state
+  on         Turn the selected light on
+  off        Turn the selected light off
+  toggle     Toggle the selected light's power
 
 Flags:
   --host ADDRESS       Use a light directly, without discovery

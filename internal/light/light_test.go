@@ -2,6 +2,7 @@ package light
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -404,6 +405,42 @@ func TestClientValidate(t *testing.T) {
 	}
 }
 
+func TestStateToWire(t *testing.T) {
+	tests := []struct {
+		name  string
+		state State
+		want  wireLight
+	}{
+		{
+			name:  "a light that is on",
+			state: State{On: true, Brightness: 65, Temperature: 222},
+			want:  wireLight{On: 1, Brightness: 65, Temperature: 222},
+		},
+		{
+			name:  "a light that is off",
+			state: State{On: false, Brightness: 65, Temperature: 222},
+			want:  wireLight{On: 0, Brightness: 65, Temperature: 222},
+		},
+		{
+			name:  "the lowest accepted values",
+			state: State{Brightness: MinBrightness, Temperature: MinTemperature},
+			want:  wireLight{On: 0, Brightness: MinBrightness, Temperature: MinTemperature},
+		},
+		{
+			name:  "the highest accepted values",
+			state: State{On: true, Brightness: MaxBrightness, Temperature: MaxTemperature},
+			want:  wireLight{On: 1, Brightness: MaxBrightness, Temperature: MaxTemperature},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := stateToWire(tt.state); got != tt.want {
+				t.Errorf("stateToWire(%+v) = %+v, want %+v", tt.state, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestStateFromWire(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -616,6 +653,247 @@ func TestClientGet(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestClientPut(t *testing.T) {
+	reported := testutil.LightState{On: true, Brightness: 65, Temperature: 222}
+	tests := []struct {
+		name         string
+		state        State
+		host         string
+		emptyHost    bool
+		timeout      time.Duration
+		cancelled    bool
+		setup        func(fake *testutil.LightServer)
+		want         State
+		wantErr      string
+		wantPrefix   string
+		wantErrIs    error
+		wantRequests int
+	}{
+		{
+			name:         "the state the device confirms",
+			state:        State{On: true, Brightness: 65, Temperature: 222},
+			want:         State{On: true, Brightness: 65, Temperature: 222},
+			wantRequests: 1,
+		},
+		{
+			name:         "a light that is turned off",
+			state:        State{On: false, Brightness: 65, Temperature: 222},
+			want:         State{On: false, Brightness: 65, Temperature: 222},
+			wantRequests: 1,
+		},
+		{
+			name:         "the lowest accepted values",
+			state:        State{Brightness: MinBrightness, Temperature: MinTemperature},
+			want:         State{Brightness: MinBrightness, Temperature: MinTemperature},
+			wantRequests: 1,
+		},
+		{
+			name:         "the highest accepted values",
+			state:        State{On: true, Brightness: MaxBrightness, Temperature: MaxTemperature},
+			want:         State{On: true, Brightness: MaxBrightness, Temperature: MaxTemperature},
+			wantRequests: 1,
+		},
+		{
+			name:         "a brightness above the range",
+			state:        State{Brightness: MaxBrightness + 1, Temperature: 222},
+			wantErr:      fmt.Sprintf("brightness %d is outside %d-%d", MaxBrightness+1, MinBrightness, MaxBrightness),
+			wantRequests: 0,
+		},
+		{
+			name:  "a temperature above the range",
+			state: State{Brightness: 50, Temperature: MaxTemperature + 1},
+			wantErr: fmt.Sprintf(
+				"temperature %d is outside %d-%d mireds",
+				MaxTemperature+1,
+				MinTemperature,
+				MaxTemperature,
+			),
+			wantRequests: 0,
+		},
+		{
+			name:         "an empty host",
+			state:        State{On: true, Brightness: 65, Temperature: 222},
+			emptyHost:    true,
+			wantErrIs:    errEmptyHost,
+			wantRequests: 0,
+		},
+		{
+			name:         "a non-2xx status",
+			state:        State{On: true, Brightness: 65, Temperature: 222},
+			setup:        func(fake *testutil.LightServer) { fake.SetStatus(http.StatusInternalServerError) },
+			wantErr:      "PUT lights: unexpected HTTP status 500 Internal Server Error",
+			wantRequests: 1,
+		},
+		{
+			name:         "a malformed body",
+			state:        State{On: true, Brightness: 65, Temperature: 222},
+			setup:        func(fake *testutil.LightServer) { fake.SetMalformed(true) },
+			wantPrefix:   "PUT lights: decode response:",
+			wantRequests: 1,
+		},
+		{
+			name:         "a body without lights",
+			state:        State{On: true, Brightness: 65, Temperature: 222},
+			setup:        func(fake *testutil.LightServer) { fake.SetRawBody(`{"lights":[]}`) },
+			wantErr:      "PUT lights: response contains no lights",
+			wantRequests: 1,
+		},
+		{
+			name:         "a cancelled context",
+			state:        State{On: true, Brightness: 65, Temperature: 222},
+			cancelled:    true,
+			wantErrIs:    context.Canceled,
+			wantRequests: 0,
+		},
+		{
+			name:         "a timeout",
+			state:        State{On: true, Brightness: 65, Temperature: 222},
+			timeout:      20 * time.Millisecond,
+			setup:        func(fake *testutil.LightServer) { fake.SetDelay(200) },
+			wantErrIs:    context.DeadlineExceeded,
+			wantRequests: 1,
+		},
+		{
+			name:         "a host that cannot form an URL",
+			state:        State{On: true, Brightness: 65, Temperature: 222},
+			host:         "bad host",
+			wantPrefix:   "create PUT request: ",
+			wantRequests: 0,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := testutil.NewLightServer(t, reported)
+			if tt.setup != nil {
+				tt.setup(fake)
+			}
+			host, port := fake.Host(), fake.Port()
+			if tt.emptyHost {
+				host = ""
+			}
+			if tt.host != "" {
+				host = tt.host
+			}
+			timeout := tt.timeout
+			if timeout == 0 {
+				timeout = time.Second
+			}
+			client := New(host, port, timeout)
+
+			ctx := t.Context()
+			if tt.cancelled {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithCancel(ctx)
+				cancel()
+			}
+
+			got, err := client.Put(ctx, tt.state)
+			switch {
+			case tt.wantErrIs != nil:
+				if !errors.Is(err, tt.wantErrIs) {
+					t.Fatalf("Client.Put() error = %v, want %v", err, tt.wantErrIs)
+				}
+			case tt.wantErr != "":
+				if err == nil {
+					t.Fatalf("Client.Put() = %+v, want the error %q", got, tt.wantErr)
+				}
+				if err.Error() != tt.wantErr {
+					t.Errorf("Client.Put() error = %q, want %q", err, tt.wantErr)
+				}
+			case tt.wantPrefix != "":
+				if err == nil {
+					t.Fatalf("Client.Put() = %+v, want an error starting with %q", got, tt.wantPrefix)
+				}
+				if !strings.HasPrefix(err.Error(), tt.wantPrefix) {
+					t.Errorf("Client.Put() error = %q, want it to start with %q", err, tt.wantPrefix)
+				}
+			default:
+				if err != nil {
+					t.Fatalf("Client.Put() error = %v, want nil", err)
+				}
+				if got != tt.want {
+					t.Errorf("Client.Put() = %+v, want %+v", got, tt.want)
+				}
+			}
+			if fake.Requests() != tt.wantRequests {
+				t.Errorf("the device received %d requests, want %d", fake.Requests(), tt.wantRequests)
+			}
+		})
+	}
+}
+
+func TestClientPutRequest(t *testing.T) {
+	t.Run("the request carries the whole state", func(t *testing.T) {
+		fake := testutil.NewLightServer(t, testutil.LightState{})
+		client := New(fake.Host(), fake.Port(), time.Second)
+
+		if _, err := client.Put(t.Context(), State{On: true, Brightness: 65, Temperature: 222}); err != nil {
+			t.Fatalf("Client.Put() error = %v, want nil", err)
+		}
+		if fake.LastMethod() != http.MethodPut {
+			t.Errorf("LastMethod() = %q, want %q", fake.LastMethod(), http.MethodPut)
+		}
+		if fake.LastPath() != "/elgato/lights" {
+			t.Errorf("LastPath() = %q, want %q", fake.LastPath(), "/elgato/lights")
+		}
+		var payload struct {
+			NumberOfLights int `json:"numberOfLights"`
+			Lights         []struct {
+				On          int `json:"on"`
+				Brightness  int `json:"brightness"`
+				Temperature int `json:"temperature"`
+			} `json:"lights"`
+		}
+		if err := json.Unmarshal(fake.LastBody(), &payload); err != nil {
+			t.Fatalf("the body %q cannot be decoded: %v", fake.LastBody(), err)
+		}
+		if payload.NumberOfLights != 1 {
+			t.Errorf("numberOfLights = %d, want 1", payload.NumberOfLights)
+		}
+		if len(payload.Lights) != 1 {
+			t.Fatalf("the body carries %d lights, want 1", len(payload.Lights))
+		}
+		light := payload.Lights[0]
+		if light.On != 1 || light.Brightness != 65 || light.Temperature != 222 {
+			t.Errorf("light = %+v, want on with brightness 65 and temperature 222", light)
+		}
+	})
+
+	t.Run("the request announces JSON", func(t *testing.T) {
+		var contentType string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			contentType = r.Header.Get("Content-Type")
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"numberOfLights":1,"lights":[{"on":1,"brightness":65,"temperature":222}]}`))
+		}))
+		t.Cleanup(server.Close)
+
+		host, port := addressOf(t, server.URL)
+		client := New(host, port, time.Second)
+		if _, err := client.Put(t.Context(), State{On: true, Brightness: 65, Temperature: 222}); err != nil {
+			t.Fatalf("Client.Put() error = %v, want nil", err)
+		}
+		if contentType != "application/json" {
+			t.Errorf("Content-Type = %q, want %q", contentType, "application/json")
+		}
+	})
+}
+
+func TestClientPutReturnsTheConfirmedState(t *testing.T) {
+	fake := testutil.NewLightServer(t, testutil.LightState{})
+	fake.SetRawBody(`{"numberOfLights":1,"lights":[{"on":0,"brightness":10,"temperature":300}]}`)
+	client := New(fake.Host(), fake.Port(), time.Second)
+
+	got, err := client.Put(t.Context(), State{On: true, Brightness: 65, Temperature: 222})
+	if err != nil {
+		t.Fatalf("Client.Put() error = %v, want nil", err)
+	}
+	want := State{On: false, Brightness: 10, Temperature: 300}
+	if got != want {
+		t.Errorf("Client.Put() = %+v, want %+v", got, want)
 	}
 }
 

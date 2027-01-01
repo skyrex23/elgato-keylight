@@ -7,6 +7,8 @@ package testutil
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -135,12 +137,13 @@ func (f *LightServer) LastBody() []byte {
 }
 
 func (f *LightServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body := readBody(r)
 	f.mu.Lock()
 	status, rawBody, malformed, delay := f.status, f.rawBody, f.malformed, f.delayMillis
 	f.requests++
 	f.lastMethod = r.Method
 	f.lastPath = r.URL.Path
-	f.lastBody = readBody(r)
+	f.lastBody = body
 	f.mu.Unlock()
 	if delay > 0 {
 		time.Sleep(time.Duration(delay) * time.Millisecond)
@@ -162,13 +165,15 @@ func (f *LightServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if r.Method != http.MethodGet {
+	if r.Method != http.MethodGet && r.Method != http.MethodPut {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	f.mu.Lock()
-	state := f.state
-	f.mu.Unlock()
+	state, err := f.stateFor(r, body)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"numberOfLights": 1,
@@ -178,6 +183,57 @@ func (f *LightServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"temperature": state.Temperature,
 		}},
 	})
+}
+
+// stateFor returns the state the fake light reports after the request: a read
+// reports the current state, a write applies the state the body carries.
+func (f *LightServer) stateFor(r *http.Request, body []byte) (LightState, error) {
+	switch r.Method {
+	case http.MethodGet:
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.state, nil
+	case http.MethodPut:
+		state, err := stateFromPut(body)
+		if err != nil {
+			return LightState{}, err
+		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.state = state
+		return state, nil
+	default:
+		return LightState{}, errors.New("the method is not supported")
+	}
+}
+
+// putPayload is the JSON a client sends to write a light.
+type putPayload struct {
+	NumberOfLights int        `json:"numberOfLights"`
+	Lights         []putLight `json:"lights"`
+}
+
+// putLight is the light a write request carries.
+type putLight struct {
+	On          int `json:"on"`
+	Brightness  int `json:"brightness"`
+	Temperature int `json:"temperature"`
+}
+
+// stateFromPut reads the light a write request carries.
+func stateFromPut(body []byte) (LightState, error) {
+	var payload putPayload
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return LightState{}, fmt.Errorf("decode body: %w", err)
+	}
+	if len(payload.Lights) == 0 {
+		return LightState{}, errors.New("body contains no lights")
+	}
+	light := payload.Lights[0]
+	if light.On != 0 && light.On != 1 {
+		return LightState{}, fmt.Errorf("invalid power value %d", light.On)
+	}
+	return LightState{On: light.On == 1, Brightness: light.Brightness, Temperature: light.Temperature}, nil
 }
 
 func onValue(on bool) int {
