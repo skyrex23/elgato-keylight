@@ -55,7 +55,8 @@ Every test file in the repository follows the same pattern.
 - **One test file per source file.** `foo.go` is covered by `foo_test.go`, in the same directory. A package with several
   source files has one test file for each. There are no test files named after a theme.
 - **The test file lives in the package of the code it covers.** A test of `internal/light` is `package light`, not
-  `package light_test`, so the unexported helpers are reachable and the test can be unit-level.
+  `package light_test`, so the unexported helpers are reachable and the test can be unit-level. The shared fakes follow
+  the same rule: `internal/testutil/light_test.go` is `package testutil`, not `package testutil_test`.
 - **One test function per source function.** The test of `func ValidateMireds(mired int) error` is
   `func TestValidateMireds(t *testing.T)`. The test of a method is `Test<Type><Method>`, for example `TestClientGet` for
   `Client.Get`. One test function never covers two source functions.
