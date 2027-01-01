@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"testing"
@@ -780,6 +781,291 @@ func TestWriteStatus(t *testing.T) {
 		err := writeStatus(failingWriter{}, DeviceStatus{}, true)
 		if err == nil {
 			t.Fatal("writeStatus() error = nil, want an error")
+		}
+	})
+}
+
+func TestRunList(t *testing.T) {
+	t.Run("the list command prints a row per light", func(t *testing.T) {
+		one := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		two := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 20, Temperature: 344})
+		devices := []discovery.Device{deviceOf(one, "one", "Desk"), deviceOf(two, "two", "Studio")}
+		deps := dependencies{discoverer: discovering(devices...)}
+		var stdout bytes.Buffer
+		err := runList(
+			t.Context(),
+			invocation{command: "list", timeout: 2 * time.Second},
+			config.Config{},
+			&deps,
+			&stdout,
+		)
+		if err != nil {
+			t.Fatalf("runList() error = %v", err)
+		}
+		want := "NAME    HOST       POWER  BRIGHTNESS  TEMPERATURE\n" +
+			"Desk    127.0.0.1  on     50%         4500 K\n" +
+			"Studio  127.0.0.1  off    20%         2900 K\n"
+		if stdout.String() != want {
+			t.Errorf("runList() stdout = %q, want %q", stdout.String(), want)
+		}
+	})
+	t.Run("the list command marks a light that cannot be read", func(t *testing.T) {
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		server.SetStatus(http.StatusInternalServerError)
+		device := deviceOf(server, "one", "Desk")
+		deps := dependencies{discoverer: discovering(device)}
+		var stdout bytes.Buffer
+		err := runList(
+			t.Context(),
+			invocation{command: "list", timeout: 2 * time.Second},
+			config.Config{},
+			&deps,
+			&stdout,
+		)
+		if err != nil {
+			t.Fatalf("runList() error = %v", err)
+		}
+		want := "NAME  HOST       POWER        BRIGHTNESS  TEMPERATURE\n" +
+			"Desk  127.0.0.1  unavailable  -           -\n"
+		if stdout.String() != want {
+			t.Errorf("runList() stdout = %q, want %q", stdout.String(), want)
+		}
+	})
+	t.Run("the list command prints the JSON array", func(t *testing.T) {
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		device := deviceOf(server, "one", "Desk")
+		deps := dependencies{discoverer: discovering(device)}
+		var stdout bytes.Buffer
+		err := runList(
+			t.Context(),
+			invocation{command: "list", json: true, timeout: 2 * time.Second},
+			config.Config{},
+			&deps,
+			&stdout,
+		)
+		if err != nil {
+			t.Fatalf("runList() error = %v", err)
+		}
+		want := fmt.Sprintf(
+			"[{\"id\":\"one\",\"name\":\"Desk\",\"host\":%q,\"port\":%d,"+
+				"\"on\":true,\"brightness\":50,\"temperature\":222,\"reachable\":true}]\n",
+			device.Host, device.Port,
+		)
+		if stdout.String() != want {
+			t.Errorf("runList() stdout = %q, want %q", stdout.String(), want)
+		}
+		var decoded []DeviceStatus
+		if err := json.Unmarshal(stdout.Bytes(), &decoded); err != nil {
+			t.Fatalf("the JSON output %q cannot be decoded: %v", stdout.String(), err)
+		}
+		if len(decoded) != 1 || decoded[0].Name != "Desk" || !decoded[0].Reachable {
+			t.Errorf("the JSON output = %+v, want the state of the light", decoded)
+		}
+	})
+	t.Run("the list command narrows the list to the selected light", func(t *testing.T) {
+		one := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		two := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 20, Temperature: 344})
+		devices := []discovery.Device{deviceOf(one, "one", "Desk"), deviceOf(two, "two", "Studio")}
+		deps := dependencies{discoverer: discovering(devices...)}
+		var stdout bytes.Buffer
+		err := runList(
+			t.Context(),
+			invocation{command: "list", device: "two", deviceSet: true, timeout: 2 * time.Second},
+			config.Config{},
+			&deps,
+			&stdout,
+		)
+		if err != nil {
+			t.Fatalf("runList() error = %v", err)
+		}
+		want := "NAME    HOST       POWER  BRIGHTNESS  TEMPERATURE\n" +
+			"Studio  127.0.0.1  off    20%         2900 K\n"
+		if stdout.String() != want {
+			t.Errorf("runList() stdout = %q, want %q", stdout.String(), want)
+		}
+	})
+	t.Run("the list command narrows the list with the environment", func(t *testing.T) {
+		one := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		two := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 20, Temperature: 344})
+		devices := []discovery.Device{deviceOf(one, "one", "Desk"), deviceOf(two, "two", "Studio")}
+		deps := dependencies{
+			discoverer:  discovering(devices...),
+			environment: map[string]string{"ELGATO_KEYLIGHT_DEVICE": "two"},
+		}
+		var stdout bytes.Buffer
+		err := runList(
+			t.Context(),
+			invocation{command: "list", timeout: 2 * time.Second},
+			config.Config{},
+			&deps,
+			&stdout,
+		)
+		if err != nil {
+			t.Fatalf("runList() error = %v", err)
+		}
+		want := "NAME    HOST       POWER  BRIGHTNESS  TEMPERATURE\n" +
+			"Studio  127.0.0.1  off    20%         2900 K\n"
+		if stdout.String() != want {
+			t.Errorf("runList() stdout = %q, want %q", stdout.String(), want)
+		}
+	})
+	t.Run("the list command reaches a light by its address", func(t *testing.T) {
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		deps := dependencies{discoverer: discovering()}
+		var stdout bytes.Buffer
+		err := runList(
+			t.Context(),
+			invocation{command: "list", host: server.Address(), hostSet: true, timeout: 2 * time.Second},
+			config.Config{},
+			&deps,
+			&stdout,
+		)
+		if err != nil {
+			t.Fatalf("runList() error = %v", err)
+		}
+		want := "NAME       HOST       POWER  BRIGHTNESS  TEMPERATURE\n" +
+			"127.0.0.1  127.0.0.1  on     50%         4500 K\n"
+		if stdout.String() != want {
+			t.Errorf("runList() stdout = %q, want %q", stdout.String(), want)
+		}
+	})
+	t.Run("the list command fails without a light", func(t *testing.T) {
+		deps := dependencies{discoverer: discovering()}
+		var stdout bytes.Buffer
+		err := runList(
+			t.Context(),
+			invocation{command: "list", timeout: 2 * time.Second},
+			config.Config{},
+			&deps,
+			&stdout,
+		)
+		if err == nil {
+			t.Fatal("runList() error = nil, want an error")
+		}
+		want := "no lights found; use --device NAME|ID|HOST to select a device"
+		if err.Error() != want {
+			t.Errorf("runList() error = %q, want %q", err.Error(), want)
+		}
+	})
+	t.Run("the list command reports an unknown selection", func(t *testing.T) {
+		one := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		two := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 20, Temperature: 344})
+		devices := []discovery.Device{deviceOf(one, "one", "Desk"), deviceOf(two, "two", "Studio")}
+		deps := dependencies{discoverer: discovering(devices...)}
+		var stdout bytes.Buffer
+		err := runList(
+			t.Context(),
+			invocation{command: "list", device: "missing", deviceSet: true, timeout: 2 * time.Second},
+			config.Config{},
+			&deps,
+			&stdout,
+		)
+		if err == nil {
+			t.Fatal("runList() error = nil, want an error")
+		}
+		want := `device "missing" not found; available devices: Desk, Studio; use --device NAME|ID|HOST`
+		if err.Error() != want {
+			t.Errorf("runList() error = %q, want %q", err.Error(), want)
+		}
+	})
+	t.Run("the list command reports an ambiguous selection", func(t *testing.T) {
+		one := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		two := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 22, Temperature: 222})
+		devices := []discovery.Device{deviceOf(one, "one", "Desk"), deviceOf(two, "two", "Desk")}
+		deps := dependencies{discoverer: discovering(devices...)}
+		var stdout bytes.Buffer
+		err := runList(
+			t.Context(),
+			invocation{command: "list", device: "Desk", deviceSet: true, timeout: 2 * time.Second},
+			config.Config{},
+			&deps,
+			&stdout,
+		)
+		if err == nil {
+			t.Fatal("runList() error = nil, want an error")
+		}
+		want := `selection "Desk" matches multiple lights (Desk, Desk); use --device NAME|ID|HOST to select one`
+		if err.Error() != want {
+			t.Errorf("runList() error = %q, want %q", err.Error(), want)
+		}
+	})
+}
+
+func TestWriteDeviceTable(t *testing.T) {
+	t.Run("the table of one light", func(t *testing.T) {
+		var stdout bytes.Buffer
+		statuses := []DeviceStatus{
+			{
+				ID: "one", Name: "Desk", Host: "127.0.0.1", Port: 9123,
+				On: true, Brightness: 50, Temperature: 222, Reachable: true,
+			},
+		}
+		if err := writeDeviceTable(&stdout, statuses); err != nil {
+			t.Fatalf("writeDeviceTable() error = %v", err)
+		}
+		want := "NAME  HOST       POWER  BRIGHTNESS  TEMPERATURE\n" +
+			"Desk  127.0.0.1  on     50%         4500 K\n"
+		if stdout.String() != want {
+			t.Errorf("writeDeviceTable() = %q, want %q", stdout.String(), want)
+		}
+	})
+	t.Run("the table of several lights", func(t *testing.T) {
+		var stdout bytes.Buffer
+		statuses := []DeviceStatus{
+			{
+				ID: "one", Name: "Desk", Host: "127.0.0.1", Port: 9123,
+				On: true, Brightness: 50, Temperature: 222, Reachable: true,
+			},
+			{
+				ID: "two", Name: "Studio", Host: "127.0.0.1", Port: 9124,
+				On: false, Brightness: 20, Temperature: 344, Reachable: true,
+			},
+		}
+		if err := writeDeviceTable(&stdout, statuses); err != nil {
+			t.Fatalf("writeDeviceTable() error = %v", err)
+		}
+		want := "NAME    HOST       POWER  BRIGHTNESS  TEMPERATURE\n" +
+			"Desk    127.0.0.1  on     50%         4500 K\n" +
+			"Studio  127.0.0.1  off    20%         2900 K\n"
+		if stdout.String() != want {
+			t.Errorf("writeDeviceTable() = %q, want %q", stdout.String(), want)
+		}
+	})
+	t.Run("the table of a light that cannot be reached", func(t *testing.T) {
+		var stdout bytes.Buffer
+		statuses := []DeviceStatus{
+			{
+				ID: "one", Name: "Desk", Host: "127.0.0.1", Port: 9123,
+				Brightness: 50, Temperature: 222,
+			},
+		}
+		if err := writeDeviceTable(&stdout, statuses); err != nil {
+			t.Fatalf("writeDeviceTable() error = %v", err)
+		}
+		want := "NAME  HOST       POWER        BRIGHTNESS  TEMPERATURE\n" +
+			"Desk  127.0.0.1  unavailable  -           -\n"
+		if stdout.String() != want {
+			t.Errorf("writeDeviceTable() = %q, want %q", stdout.String(), want)
+		}
+	})
+	t.Run("the table without a light", func(t *testing.T) {
+		var stdout bytes.Buffer
+		if err := writeDeviceTable(&stdout, nil); err != nil {
+			t.Fatalf("writeDeviceTable() error = %v", err)
+		}
+		want := "NAME  HOST  POWER  BRIGHTNESS  TEMPERATURE\n"
+		if stdout.String() != want {
+			t.Errorf("writeDeviceTable() = %q, want %q", stdout.String(), want)
+		}
+	})
+	t.Run("the table that cannot be written", func(t *testing.T) {
+		err := writeDeviceTable(failingWriter{}, []DeviceStatus{{}})
+		if err == nil {
+			t.Fatal("writeDeviceTable() error = nil, want an error")
+		}
+		want := "the output cannot be written"
+		if err.Error() != want {
+			t.Errorf("writeDeviceTable() error = %q, want %q", err.Error(), want)
 		}
 	})
 }

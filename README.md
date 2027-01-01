@@ -46,12 +46,20 @@ elgato-keylight status # power, brightness and color temperature
 elgato-keylight on     # turn the selected light on
 elgato-keylight off    # turn the selected light off
 elgato-keylight toggle # switch the selected light on or off
+elgato-keylight list   # every light on the network
 ```
 
 `status`, `on`, `off` and `toggle` print one line:
 
 ```text
 Power: on | Brightness: 50% | Color temperature: 4500 K
+```
+
+`list` prints one row per light:
+
+```text
+NAME  HOST        POWER  BRIGHTNESS  TEMPERATURE
+Desk  192.0.2.50  on     50%         4500 K
 ```
 
 ## Usage
@@ -136,11 +144,12 @@ host = "192.0.2.50"
 
 ## Troubleshooting
 
-| Symptom                  | What to check                                                                                                                                 |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `no lights found`        | The light is on the same network and powered; mDNS (UDP 5353) is not blocked. Use `--host <ip>` or pin the address in the configuration file. |
-| `multiple lights found`  | Select one with `--device`.                                                                                                                   |
-| The light does not react | Increase `--timeout`; check that TCP port 9123 is reachable with `curl http://<ip>:9123/elgato/lights`.                                       |
+| Symptom                        | What to check                                                                                                                                 |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `no lights found`              | The light is on the same network and powered; mDNS (UDP 5353) is not blocked. Use `--host <ip>` or pin the address in the configuration file. |
+| `multiple lights found`        | Select one with `--device`.                                                                                                                   |
+| The light does not react       | Increase `--timeout`; check that TCP port 9123 is reachable with `curl http://<ip>:9123/elgato/lights`.                                       |
+| A light shows as `unavailable` | The last request failed; the light may be off the network.                                                                                    |
 
 ## Development
 
