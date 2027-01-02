@@ -236,7 +236,7 @@ func TestRun(t *testing.T) {
 		got := runCLI(t, []string{"--json", "status"}, []discovery.Device{device}, "", nil)
 		want := fmt.Sprintf(
 			"{\"id\":\"one\",\"name\":\"Desk\",\"host\":%q,\"port\":%d,"+
-				"\"on\":true,\"brightness\":65,\"temperature\":222,\"reachable\":true}\n",
+				"\"on\":true,\"brightness\":65,\"temperature\":4500,\"reachable\":true}\n",
 			device.Host, device.Port,
 		)
 		if got.code != 0 || got.stdout != want || got.stderr != "" {
@@ -407,7 +407,7 @@ func TestRun(t *testing.T) {
 		got := runCLI(t, []string{"--json", "on"}, []discovery.Device{device}, "", nil)
 		want := fmt.Sprintf(
 			"{\"id\":\"one\",\"name\":\"Desk\",\"host\":%q,\"port\":%d,"+
-				"\"on\":true,\"brightness\":20,\"temperature\":344,\"reachable\":true}\n",
+				"\"on\":true,\"brightness\":20,\"temperature\":2900,\"reachable\":true}\n",
 			device.Host, device.Port,
 		)
 		if got.code != 0 || got.stdout != want || got.stderr != "" {
@@ -434,7 +434,7 @@ func TestRun(t *testing.T) {
 		got := runCLI(t, []string{"list", "--json"}, []discovery.Device{device}, "", nil)
 		want := fmt.Sprintf(
 			"[{\"id\":\"one\",\"name\":\"Desk\",\"host\":%q,\"port\":%d,"+
-				"\"on\":true,\"brightness\":50,\"temperature\":222,\"reachable\":true}]\n",
+				"\"on\":true,\"brightness\":50,\"temperature\":4500,\"reachable\":true}]\n",
 			device.Host, device.Port,
 		)
 		if got.code != 0 || got.stdout != want || got.stderr != "" {

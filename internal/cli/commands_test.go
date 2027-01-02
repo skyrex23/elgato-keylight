@@ -469,7 +469,9 @@ func TestDeviceNames(t *testing.T) {
 
 func TestUnavailableStatus(t *testing.T) {
 	device := discovery.Device{ID: "id-one", Name: "Desk", Host: "127.0.0.1", Port: 9123}
-	want := DeviceStatus{ID: "id-one", Name: "Desk", Host: "127.0.0.1", Port: 9123}
+	want := DeviceStatus{
+		ID: "id-one", Name: "Desk", Host: "127.0.0.1", Port: 9123,
+	}
 	if got := unavailableStatus(device); got != want {
 		t.Errorf("unavailableStatus() = %+v, want %+v", got, want)
 	}
@@ -485,7 +487,7 @@ func TestReadDevice(t *testing.T) {
 		}
 		want := DeviceStatus{
 			ID: "one", Name: "Desk", Host: device.Host, Port: device.Port,
-			On: true, Brightness: 65, TemperatureMired: 222, Reachable: true,
+			On: true, Brightness: 65, TemperatureKelvin: 4500, Reachable: true,
 		}
 		if got != want {
 			t.Errorf("readDevice() = %+v, want %+v", got, want)
@@ -509,7 +511,9 @@ func TestReadDevice(t *testing.T) {
 		if err.Error() != want {
 			t.Errorf("readDevice() error = %q, want %q", err, want)
 		}
-		unreachable := DeviceStatus{ID: "one", Name: "Desk", Host: device.Host, Port: device.Port}
+		unreachable := DeviceStatus{
+			ID: "one", Name: "Desk", Host: device.Host, Port: device.Port,
+		}
 		if got != unreachable {
 			t.Errorf("readDevice() = %+v, want %+v", got, unreachable)
 		}
@@ -772,7 +776,7 @@ func TestWriteStatus(t *testing.T) {
 		var stdout bytes.Buffer
 		status := DeviceStatus{
 			ID: "one", Name: "Desk", Host: "127.0.0.1", Port: 9123,
-			On: true, Brightness: 65, TemperatureMired: 222, Reachable: true,
+			On: true, Brightness: 65, TemperatureKelvin: 4500, Reachable: true,
 		}
 		if err := writeStatus(&stdout, status, false); err != nil {
 			t.Fatalf("writeStatus() error = %v", err)
@@ -786,7 +790,7 @@ func TestWriteStatus(t *testing.T) {
 		var stdout bytes.Buffer
 		status := DeviceStatus{
 			ID: "one", Name: "Desk", Host: "127.0.0.1", Port: 9123,
-			On: false, Brightness: 20, TemperatureMired: 344, Reachable: true,
+			On: false, Brightness: 20, TemperatureKelvin: 2900, Reachable: true,
 		}
 		if err := writeStatus(&stdout, status, false); err != nil {
 			t.Fatalf("writeStatus() error = %v", err)
@@ -800,13 +804,13 @@ func TestWriteStatus(t *testing.T) {
 		var stdout bytes.Buffer
 		status := DeviceStatus{
 			ID: "one", Name: "Desk", Host: "127.0.0.1", Port: 9123,
-			On: true, Brightness: 65, TemperatureMired: 222, Reachable: true,
+			On: true, Brightness: 65, TemperatureKelvin: 4500, Reachable: true,
 		}
 		if err := writeStatus(&stdout, status, true); err != nil {
 			t.Fatalf("writeStatus() error = %v", err)
 		}
 		want := "{\"id\":\"one\",\"name\":\"Desk\",\"host\":\"127.0.0.1\",\"port\":9123," +
-			"\"on\":true,\"brightness\":65,\"temperature\":222,\"reachable\":true}\n"
+			"\"on\":true,\"brightness\":65,\"temperature\":4500,\"reachable\":true}\n"
 		if stdout.String() != want {
 			t.Errorf("writeStatus() = %q, want %q", stdout.String(), want)
 		}
@@ -892,7 +896,7 @@ func TestRunList(t *testing.T) {
 		}
 		want := fmt.Sprintf(
 			"[{\"id\":\"one\",\"name\":\"Desk\",\"host\":%q,\"port\":%d,"+
-				"\"on\":true,\"brightness\":50,\"temperature\":222,\"reachable\":true}]\n",
+				"\"on\":true,\"brightness\":50,\"temperature\":4500,\"reachable\":true}]\n",
 			device.Host, device.Port,
 		)
 		if stdout.String() != want {
@@ -1041,7 +1045,7 @@ func TestWriteDeviceTable(t *testing.T) {
 		statuses := []DeviceStatus{
 			{
 				ID: "one", Name: "Desk", Host: "127.0.0.1", Port: 9123,
-				On: true, Brightness: 50, TemperatureMired: 222, Reachable: true,
+				On: true, Brightness: 50, TemperatureKelvin: 4500, Reachable: true,
 			},
 		}
 		if err := writeDeviceTable(&stdout, statuses); err != nil {
@@ -1058,11 +1062,11 @@ func TestWriteDeviceTable(t *testing.T) {
 		statuses := []DeviceStatus{
 			{
 				ID: "one", Name: "Desk", Host: "127.0.0.1", Port: 9123,
-				On: true, Brightness: 50, TemperatureMired: 222, Reachable: true,
+				On: true, Brightness: 50, TemperatureKelvin: 4500, Reachable: true,
 			},
 			{
 				ID: "two", Name: "Studio", Host: "127.0.0.1", Port: 9124,
-				On: false, Brightness: 20, TemperatureMired: 344, Reachable: true,
+				On: false, Brightness: 20, TemperatureKelvin: 2900, Reachable: true,
 			},
 		}
 		if err := writeDeviceTable(&stdout, statuses); err != nil {
@@ -1080,7 +1084,7 @@ func TestWriteDeviceTable(t *testing.T) {
 		statuses := []DeviceStatus{
 			{
 				ID: "one", Name: "Desk", Host: "127.0.0.1", Port: 9123,
-				Brightness: 50, TemperatureMired: 222,
+				Brightness: 50, TemperatureKelvin: 4500,
 			},
 		}
 		if err := writeDeviceTable(&stdout, statuses); err != nil {
