@@ -11,7 +11,7 @@ import (
 )
 
 func TestLightServerReportsItsState(t *testing.T) {
-	fake := NewLightServer(t, LightState{On: true, Brightness: 65, Temperature: 222})
+	fake := NewLightServer(t, LightState{On: true, Brightness: 65, TemperatureMired: 222})
 	response, err := http.Get("http://" + fake.Address() + "/elgato/lights")
 	if err != nil {
 		t.Fatalf("GET error = %v", err)
@@ -20,9 +20,9 @@ func TestLightServerReportsItsState(t *testing.T) {
 	var payload struct {
 		NumberOfLights int `json:"numberOfLights"`
 		Lights         []struct {
-			On          int `json:"on"`
-			Brightness  int `json:"brightness"`
-			Temperature int `json:"temperature"`
+			On               int `json:"on"`
+			Brightness       int `json:"brightness"`
+			TemperatureMired int `json:"temperature"`
 		} `json:"lights"`
 	}
 	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
@@ -31,7 +31,7 @@ func TestLightServerReportsItsState(t *testing.T) {
 	if payload.NumberOfLights != 1 || len(payload.Lights) != 1 {
 		t.Fatalf("payload = %+v, want one light", payload)
 	}
-	if got := payload.Lights[0]; got.On != 1 || got.Brightness != 65 || got.Temperature != 222 {
+	if got := payload.Lights[0]; got.On != 1 || got.Brightness != 65 || got.TemperatureMired != 222 {
 		t.Errorf("light = %+v, want on with brightness 65 and temperature 222", got)
 	}
 }
@@ -62,14 +62,14 @@ func TestLightServerRecordsRequests(t *testing.T) {
 type lightPayload struct {
 	NumberOfLights int `json:"numberOfLights"`
 	Lights         []struct {
-		On          int `json:"on"`
-		Brightness  int `json:"brightness"`
-		Temperature int `json:"temperature"`
+		On               int `json:"on"`
+		Brightness       int `json:"brightness"`
+		TemperatureMired int `json:"temperature"`
 	} `json:"lights"`
 }
 
 func TestLightServerAppliesAPut(t *testing.T) {
-	fake := NewLightServer(t, LightState{On: false, Brightness: 10, Temperature: 200})
+	fake := NewLightServer(t, LightState{On: false, Brightness: 10, TemperatureMired: 200})
 	body := `{"numberOfLights":1,"lights":[{"on":1,"brightness":42,"temperature":250}]}`
 
 	request, err := http.NewRequest(
@@ -97,10 +97,10 @@ func TestLightServerAppliesAPut(t *testing.T) {
 	if payload.NumberOfLights != 1 || len(payload.Lights) != 1 {
 		t.Fatalf("payload = %+v, want one light", payload)
 	}
-	if got := payload.Lights[0]; got.On != 1 || got.Brightness != 42 || got.Temperature != 250 {
+	if got := payload.Lights[0]; got.On != 1 || got.Brightness != 42 || got.TemperatureMired != 250 {
 		t.Errorf("light = %+v, want on with brightness 42 and temperature 250", got)
 	}
-	want := LightState{On: true, Brightness: 42, Temperature: 250}
+	want := LightState{On: true, Brightness: 42, TemperatureMired: 250}
 	if got := fake.State(); got != want {
 		t.Errorf("State() = %+v, want %+v", got, want)
 	}
@@ -159,7 +159,7 @@ func TestLightServerRejectsAPutWithoutLights(t *testing.T) {
 }
 
 func TestLightServerRejectsAPutWithInvalidPowerValue(t *testing.T) {
-	fake := NewLightServer(t, LightState{On: true, Brightness: 65, Temperature: 222})
+	fake := NewLightServer(t, LightState{On: true, Brightness: 65, TemperatureMired: 222})
 	request, err := http.NewRequest(
 		http.MethodPut,
 		"http://"+fake.Address()+"/elgato/lights",
@@ -183,15 +183,15 @@ func TestLightServerRejectsAPutWithInvalidPowerValue(t *testing.T) {
 	if got, want := string(body), "invalid power value 2\n"; got != want {
 		t.Errorf("body = %q, want %q", got, want)
 	}
-	want := LightState{On: true, Brightness: 65, Temperature: 222}
+	want := LightState{On: true, Brightness: 65, TemperatureMired: 222}
 	if got := fake.State(); got != want {
 		t.Errorf("State() = %+v, want %+v", got, want)
 	}
 }
 
 func TestLightServerSetState(t *testing.T) {
-	fake := NewLightServer(t, LightState{On: false, Brightness: 10, Temperature: 200})
-	want := LightState{On: true, Brightness: 80, Temperature: 300}
+	fake := NewLightServer(t, LightState{On: false, Brightness: 10, TemperatureMired: 200})
+	want := LightState{On: true, Brightness: 80, TemperatureMired: 300}
 	fake.SetState(want)
 
 	if got := fake.State(); got != want {
@@ -210,13 +210,13 @@ func TestLightServerSetState(t *testing.T) {
 	if len(payload.Lights) != 1 {
 		t.Fatalf("lights = %+v, want one light", payload.Lights)
 	}
-	if got := payload.Lights[0]; got.On != 1 || got.Brightness != 80 || got.Temperature != 300 {
+	if got := payload.Lights[0]; got.On != 1 || got.Brightness != 80 || got.TemperatureMired != 300 {
 		t.Errorf("light = %+v, want on with brightness 80 and temperature 300", got)
 	}
 }
 
 func TestLightServerReportsTheWireFormatOfTheDevice(t *testing.T) {
-	fake := NewLightServer(t, LightState{On: true, Brightness: 65, Temperature: 222})
+	fake := NewLightServer(t, LightState{On: true, Brightness: 65, TemperatureMired: 222})
 	response, err := http.Get("http://" + fake.Address() + "/elgato/lights")
 	if err != nil {
 		t.Fatalf("GET error = %v", err)
@@ -274,7 +274,7 @@ func TestLightServerAcceptsBrightnessOutsideTheDeviceRange(t *testing.T) {
 	}
 	// The fake does not enforce the ranges the device enforces: it is a scripted
 	// responder, and internal/light is the layer that rejects those values.
-	want := LightState{On: true, Brightness: 999, Temperature: 500}
+	want := LightState{On: true, Brightness: 999, TemperatureMired: 500}
 	if got := fake.State(); got != want {
 		t.Errorf("State() = %+v, want %+v", got, want)
 	}
@@ -309,7 +309,7 @@ func TestLightServerRejectsOtherMethods(t *testing.T) {
 }
 
 func TestLightServerStateFor(t *testing.T) {
-	current := LightState{On: true, Brightness: 65, Temperature: 222}
+	current := LightState{On: true, Brightness: 65, TemperatureMired: 222}
 	cases := []struct {
 		name    string
 		method  string
@@ -326,7 +326,7 @@ func TestLightServerStateFor(t *testing.T) {
 			name:   "a write applies the state the body carries",
 			method: http.MethodPut,
 			body:   `{"numberOfLights":1,"lights":[{"on":1,"brightness":42,"temperature":250}]}`,
-			want:   LightState{On: true, Brightness: 42, Temperature: 250},
+			want:   LightState{On: true, Brightness: 42, TemperatureMired: 250},
 		},
 		{
 			name:    "a write without lights is refused",
@@ -382,12 +382,12 @@ func TestStateFromPut(t *testing.T) {
 		{
 			name: "a light that is on",
 			body: `{"numberOfLights":1,"lights":[{"on":1,"brightness":42,"temperature":250}]}`,
-			want: LightState{On: true, Brightness: 42, Temperature: 250},
+			want: LightState{On: true, Brightness: 42, TemperatureMired: 250},
 		},
 		{
 			name: "a light that is off",
 			body: `{"numberOfLights":1,"lights":[{"on":0,"brightness":42,"temperature":250}]}`,
-			want: LightState{On: false, Brightness: 42, Temperature: 250},
+			want: LightState{On: false, Brightness: 42, TemperatureMired: 250},
 		},
 		{
 			name:    "a body without lights",

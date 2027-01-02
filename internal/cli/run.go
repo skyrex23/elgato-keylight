@@ -8,11 +8,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/skyrex23/elgato-keylight/internal/config"
 	"github.com/skyrex23/elgato-keylight/internal/discovery"
+	"github.com/skyrex23/elgato-keylight/internal/light"
 )
 
 const errorPrefix = "elgato-keylight: "
@@ -61,6 +63,7 @@ Commands:
   on         Turn the selected light on
   off        Turn the selected light off
   toggle     Toggle the selected light's power
+  set        Set --brightness PERCENT and/or --temperature KELVIN
   list       List every light, or only the selected one
 
 Flags:
@@ -68,6 +71,10 @@ Flags:
   --device NAME|ID|HOST
                        Select a discovered or configured light
   --timeout DURATION   HTTP request timeout (default 3s)
+  --brightness PERCENT
+                       Set the brightness of the light, only with set
+  --temperature KELVIN
+                       Set the color temperature of the light, only with set
   --json               Print JSON instead of text
   -h, --help           Show this usage text
 
@@ -76,13 +83,17 @@ Environment:
 `
 
 type invocation struct {
-	command   string
-	host      string
-	hostSet   bool
-	device    string
-	deviceSet bool
-	timeout   time.Duration
-	json      bool
+	command             string
+	host                string
+	hostSet             bool
+	device              string
+	deviceSet           bool
+	timeout             time.Duration
+	json                bool
+	brightness          int
+	brightnessSet       bool
+	temperatureMired    int
+	temperatureMiredSet bool
 }
 
 // Run executes one CLI invocation and returns its process exit code.
@@ -188,7 +199,7 @@ func parseArgs(args []string) (invocation, bool, error) {
 			continue
 		}
 		switch name {
-		case "--host", "--device", "--timeout":
+		case "--host", "--device", "--timeout", "--brightness", "--temperature":
 		default:
 			return invocation{}, false, fmt.Errorf("unknown flag %q", name)
 		}
@@ -216,6 +227,32 @@ func parseArgs(args []string) (invocation, bool, error) {
 				)
 			}
 			inv.timeout = timeout
+		case "--brightness":
+			brightness, err := strconv.Atoi(value)
+			if err != nil || brightness < light.MinBrightness || brightness > light.MaxBrightness {
+				return invocation{}, false, fmt.Errorf(
+					"invalid value %q for --brightness: expected an integer from %d to %d",
+					value,
+					light.MinBrightness,
+					light.MaxBrightness,
+				)
+			}
+			inv.brightness, inv.brightnessSet = brightness, true
+		case "--temperature":
+			kelvin, err := strconv.Atoi(value)
+			mired := 0
+			if err == nil {
+				mired, err = light.KelvinToMired(kelvin)
+			}
+			if err != nil {
+				return invocation{}, false, fmt.Errorf(
+					"invalid value %q for --temperature: expected an integer from %d to %d",
+					value,
+					light.MinKelvin,
+					light.MaxKelvin,
+				)
+			}
+			inv.temperatureMired, inv.temperatureMiredSet = mired, true
 		}
 	}
 	if inv.command == "" {
@@ -223,6 +260,12 @@ func parseArgs(args []string) (invocation, bool, error) {
 	}
 	if !knownCommand(inv.command) {
 		return invocation{}, false, fmt.Errorf("unknown command %q", inv.command)
+	}
+	if inv.command != "set" && (inv.brightnessSet || inv.temperatureMiredSet) {
+		return invocation{}, false, errors.New("--brightness and --temperature are only valid with set")
+	}
+	if inv.command == "set" && !inv.brightnessSet && !inv.temperatureMiredSet {
+		return invocation{}, false, errors.New("set requires --brightness and/or --temperature")
 	}
 	return inv, false, nil
 }

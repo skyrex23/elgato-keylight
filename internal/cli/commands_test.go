@@ -50,7 +50,7 @@ func TestKnownCommand(t *testing.T) {
 
 func TestExecute(t *testing.T) {
 	t.Run("the handler of the selected command runs", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, TemperatureMired: 222})
 		deps := dependencies{discoverer: failingDiscoverer()}
 		inv := invocation{
 			command: "status", host: server.Address(), hostSet: true, timeout: 2 * time.Second,
@@ -184,7 +184,7 @@ func TestAllDevices(t *testing.T) {
 		}
 	})
 	t.Run("a failing discovery with a configured light", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, TemperatureMired: 222})
 		cfg := config.Config{Devices: []config.Device{{Host: server.Address()}}}
 		deps := dependencies{discoverer: failingDiscoverer()}
 		devices, err := allDevices(t.Context(), invocation{}, cfg, &deps)
@@ -477,7 +477,7 @@ func TestUnavailableStatus(t *testing.T) {
 
 func TestReadDevice(t *testing.T) {
 	t.Run("a light that answers", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 65, Temperature: 222})
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 65, TemperatureMired: 222})
 		device := deviceOf(server, "one", "Desk")
 		got, state, err := readDevice(t.Context(), device, invocation{timeout: 2 * time.Second})
 		if err != nil {
@@ -485,18 +485,18 @@ func TestReadDevice(t *testing.T) {
 		}
 		want := DeviceStatus{
 			ID: "one", Name: "Desk", Host: device.Host, Port: device.Port,
-			On: true, Brightness: 65, Temperature: 222, Reachable: true,
+			On: true, Brightness: 65, TemperatureMired: 222, Reachable: true,
 		}
 		if got != want {
 			t.Errorf("readDevice() = %+v, want %+v", got, want)
 		}
-		wantState := light.State{On: true, Brightness: 65, Temperature: 222}
+		wantState := light.State{On: true, Brightness: 65, TemperatureMired: 222}
 		if state != wantState {
 			t.Errorf("readDevice() state = %+v, want %+v", state, wantState)
 		}
 	})
 	t.Run("a light that cannot be read", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 65, Temperature: 222})
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 65, TemperatureMired: 222})
 		server.SetStatus(500)
 		device := deviceOf(server, "one", "Desk")
 		got, state, err := readDevice(t.Context(), device, invocation{timeout: 2 * time.Second})
@@ -521,7 +521,7 @@ func TestReadDevice(t *testing.T) {
 
 func TestRunDeviceCommand(t *testing.T) {
 	t.Run("the status command only reads the light", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, TemperatureMired: 222})
 		device := deviceOf(server, "one", "Desk")
 		deps := dependencies{discoverer: discovering(device)}
 		var stdout bytes.Buffer
@@ -547,44 +547,80 @@ func TestRunDeviceCommand(t *testing.T) {
 		}
 	})
 	tests := []struct {
-		name       string
-		command    string
-		initial    testutil.LightState
-		want       testutil.LightState
-		wantOutput string
-		wantBody   string
+		name                string
+		command             string
+		brightness          int
+		brightnessSet       bool
+		temperatureMired    int
+		temperatureMiredSet bool
+		initial             testutil.LightState
+		want                testutil.LightState
+		wantOutput          string
+		wantBody            string
 	}{
 		{
 			name:       "the on command turns the light on",
 			command:    "on",
-			initial:    testutil.LightState{On: false, Brightness: 20, Temperature: 344},
-			want:       testutil.LightState{On: true, Brightness: 20, Temperature: 344},
+			initial:    testutil.LightState{On: false, Brightness: 20, TemperatureMired: 344},
+			want:       testutil.LightState{On: true, Brightness: 20, TemperatureMired: 344},
 			wantOutput: "Power: on | Brightness: 20% | Color temperature: 2900 K\n",
 			wantBody:   `{"numberOfLights":1,"lights":[{"on":1,"brightness":20,"temperature":344}]}`,
 		},
 		{
 			name:       "the off command turns the light off",
 			command:    "off",
-			initial:    testutil.LightState{On: true, Brightness: 20, Temperature: 344},
-			want:       testutil.LightState{On: false, Brightness: 20, Temperature: 344},
+			initial:    testutil.LightState{On: true, Brightness: 20, TemperatureMired: 344},
+			want:       testutil.LightState{On: false, Brightness: 20, TemperatureMired: 344},
 			wantOutput: "Power: off | Brightness: 20% | Color temperature: 2900 K\n",
 			wantBody:   `{"numberOfLights":1,"lights":[{"on":0,"brightness":20,"temperature":344}]}`,
 		},
 		{
 			name:       "the toggle command turns a light that is off on",
 			command:    "toggle",
-			initial:    testutil.LightState{On: false, Brightness: 40, Temperature: 143},
-			want:       testutil.LightState{On: true, Brightness: 40, Temperature: 143},
+			initial:    testutil.LightState{On: false, Brightness: 40, TemperatureMired: 143},
+			want:       testutil.LightState{On: true, Brightness: 40, TemperatureMired: 143},
 			wantOutput: "Power: on | Brightness: 40% | Color temperature: 7000 K\n",
 			wantBody:   `{"numberOfLights":1,"lights":[{"on":1,"brightness":40,"temperature":143}]}`,
 		},
 		{
 			name:       "the toggle command turns a light that is on off",
 			command:    "toggle",
-			initial:    testutil.LightState{On: true, Brightness: 40, Temperature: 143},
-			want:       testutil.LightState{On: false, Brightness: 40, Temperature: 143},
+			initial:    testutil.LightState{On: true, Brightness: 40, TemperatureMired: 143},
+			want:       testutil.LightState{On: false, Brightness: 40, TemperatureMired: 143},
 			wantOutput: "Power: off | Brightness: 40% | Color temperature: 7000 K\n",
 			wantBody:   `{"numberOfLights":1,"lights":[{"on":0,"brightness":40,"temperature":143}]}`,
+		},
+		{
+			name:                "the set command writes the brightness and the temperature",
+			command:             "set",
+			brightness:          80,
+			brightnessSet:       true,
+			temperatureMired:    222,
+			temperatureMiredSet: true,
+			initial:             testutil.LightState{On: true, Brightness: 20, TemperatureMired: 344},
+			want:                testutil.LightState{On: true, Brightness: 80, TemperatureMired: 222},
+			wantOutput:          "Power: on | Brightness: 80% | Color temperature: 4500 K\n",
+			wantBody:            `{"numberOfLights":1,"lights":[{"on":1,"brightness":80,"temperature":222}]}`,
+		},
+		{
+			name:          "the set command writes the brightness alone",
+			command:       "set",
+			brightness:    0,
+			brightnessSet: true,
+			initial:       testutil.LightState{On: false, Brightness: 20, TemperatureMired: 344},
+			want:          testutil.LightState{On: false, Brightness: 0, TemperatureMired: 344},
+			wantOutput:    "Power: off | Brightness: 0% | Color temperature: 2900 K\n",
+			wantBody:      `{"numberOfLights":1,"lights":[{"on":0,"brightness":0,"temperature":344}]}`,
+		},
+		{
+			name:                "the set command writes the temperature alone",
+			command:             "set",
+			temperatureMired:    143,
+			temperatureMiredSet: true,
+			initial:             testutil.LightState{On: true, Brightness: 20, TemperatureMired: 344},
+			want:                testutil.LightState{On: true, Brightness: 20, TemperatureMired: 143},
+			wantOutput:          "Power: on | Brightness: 20% | Color temperature: 7000 K\n",
+			wantBody:            `{"numberOfLights":1,"lights":[{"on":1,"brightness":20,"temperature":143}]}`,
 		},
 	}
 	for _, tt := range tests {
@@ -593,9 +629,17 @@ func TestRunDeviceCommand(t *testing.T) {
 			device := deviceOf(server, "one", "Desk")
 			deps := dependencies{discoverer: discovering(device)}
 			var stdout bytes.Buffer
+			inv := invocation{
+				command:             tt.command,
+				brightness:          tt.brightness,
+				brightnessSet:       tt.brightnessSet,
+				temperatureMired:    tt.temperatureMired,
+				temperatureMiredSet: tt.temperatureMiredSet,
+				timeout:             2 * time.Second,
+			}
 			err := runDeviceCommand(
 				t.Context(),
-				invocation{command: tt.command, timeout: 2 * time.Second},
+				inv,
 				config.Config{},
 				&deps,
 				&stdout,
@@ -624,7 +668,7 @@ func TestRunDeviceCommand(t *testing.T) {
 		})
 	}
 	t.Run("the printed state is the state the device confirmed", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, TemperatureMired: 222})
 		// The device answers every request with a light that is off, so the
 		// confirmed state differs from the requested one.
 		server.SetRawBody(`{"numberOfLights":1,"lights":[{"on":0,"brightness":65,"temperature":222}]}`)
@@ -650,7 +694,7 @@ func TestRunDeviceCommand(t *testing.T) {
 		}
 	})
 	t.Run("the command reports a light that cannot be read", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, TemperatureMired: 222})
 		server.SetStatus(500)
 		device := deviceOf(server, "one", "Desk")
 		deps := dependencies{discoverer: discovering(device)}
@@ -676,7 +720,7 @@ func TestRunDeviceCommand(t *testing.T) {
 		}
 	})
 	t.Run("a write that fails leaves the light untouched", func(t *testing.T) {
-		failing := newWriteFailingLight(t, testutil.LightState{On: false, Brightness: 50, Temperature: 222}, 500)
+		failing := newWriteFailingLight(t, testutil.LightState{On: false, Brightness: 50, TemperatureMired: 222}, 500)
 		device := discovery.Device{ID: "one", Name: "Desk", Host: failing.Host(), Port: failing.Port()}
 		deps := dependencies{discoverer: discovering(device)}
 		var stdout bytes.Buffer
@@ -699,7 +743,7 @@ func TestRunDeviceCommand(t *testing.T) {
 		if stdout.Len() != 0 {
 			t.Errorf("runDeviceCommand() stdout = %q, want no output", stdout.String())
 		}
-		if state := failing.State(); state != (testutil.LightState{On: false, Brightness: 50, Temperature: 222}) {
+		if state := failing.State(); state != (testutil.LightState{On: false, Brightness: 50, TemperatureMired: 222}) {
 			t.Errorf("the light is %+v, want it untouched", state)
 		}
 	})
@@ -728,7 +772,7 @@ func TestWriteStatus(t *testing.T) {
 		var stdout bytes.Buffer
 		status := DeviceStatus{
 			ID: "one", Name: "Desk", Host: "127.0.0.1", Port: 9123,
-			On: true, Brightness: 65, Temperature: 222, Reachable: true,
+			On: true, Brightness: 65, TemperatureMired: 222, Reachable: true,
 		}
 		if err := writeStatus(&stdout, status, false); err != nil {
 			t.Fatalf("writeStatus() error = %v", err)
@@ -742,7 +786,7 @@ func TestWriteStatus(t *testing.T) {
 		var stdout bytes.Buffer
 		status := DeviceStatus{
 			ID: "one", Name: "Desk", Host: "127.0.0.1", Port: 9123,
-			On: false, Brightness: 20, Temperature: 344, Reachable: true,
+			On: false, Brightness: 20, TemperatureMired: 344, Reachable: true,
 		}
 		if err := writeStatus(&stdout, status, false); err != nil {
 			t.Fatalf("writeStatus() error = %v", err)
@@ -756,7 +800,7 @@ func TestWriteStatus(t *testing.T) {
 		var stdout bytes.Buffer
 		status := DeviceStatus{
 			ID: "one", Name: "Desk", Host: "127.0.0.1", Port: 9123,
-			On: true, Brightness: 65, Temperature: 222, Reachable: true,
+			On: true, Brightness: 65, TemperatureMired: 222, Reachable: true,
 		}
 		if err := writeStatus(&stdout, status, true); err != nil {
 			t.Fatalf("writeStatus() error = %v", err)
@@ -787,8 +831,8 @@ func TestWriteStatus(t *testing.T) {
 
 func TestRunList(t *testing.T) {
 	t.Run("the list command prints a row per light", func(t *testing.T) {
-		one := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
-		two := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 20, Temperature: 344})
+		one := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, TemperatureMired: 222})
+		two := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 20, TemperatureMired: 344})
 		devices := []discovery.Device{deviceOf(one, "one", "Desk"), deviceOf(two, "two", "Studio")}
 		deps := dependencies{discoverer: discovering(devices...)}
 		var stdout bytes.Buffer
@@ -810,7 +854,7 @@ func TestRunList(t *testing.T) {
 		}
 	})
 	t.Run("the list command marks a light that cannot be read", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, TemperatureMired: 222})
 		server.SetStatus(http.StatusInternalServerError)
 		device := deviceOf(server, "one", "Desk")
 		deps := dependencies{discoverer: discovering(device)}
@@ -832,7 +876,7 @@ func TestRunList(t *testing.T) {
 		}
 	})
 	t.Run("the list command prints the JSON array", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, TemperatureMired: 222})
 		device := deviceOf(server, "one", "Desk")
 		deps := dependencies{discoverer: discovering(device)}
 		var stdout bytes.Buffer
@@ -863,8 +907,8 @@ func TestRunList(t *testing.T) {
 		}
 	})
 	t.Run("the list command narrows the list to the selected light", func(t *testing.T) {
-		one := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
-		two := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 20, Temperature: 344})
+		one := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, TemperatureMired: 222})
+		two := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 20, TemperatureMired: 344})
 		devices := []discovery.Device{deviceOf(one, "one", "Desk"), deviceOf(two, "two", "Studio")}
 		deps := dependencies{discoverer: discovering(devices...)}
 		var stdout bytes.Buffer
@@ -885,8 +929,8 @@ func TestRunList(t *testing.T) {
 		}
 	})
 	t.Run("the list command narrows the list with the environment", func(t *testing.T) {
-		one := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
-		two := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 20, Temperature: 344})
+		one := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, TemperatureMired: 222})
+		two := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 20, TemperatureMired: 344})
 		devices := []discovery.Device{deviceOf(one, "one", "Desk"), deviceOf(two, "two", "Studio")}
 		deps := dependencies{
 			discoverer:  discovering(devices...),
@@ -910,7 +954,7 @@ func TestRunList(t *testing.T) {
 		}
 	})
 	t.Run("the list command reaches a light by its address", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, TemperatureMired: 222})
 		deps := dependencies{discoverer: discovering()}
 		var stdout bytes.Buffer
 		err := runList(
@@ -948,8 +992,8 @@ func TestRunList(t *testing.T) {
 		}
 	})
 	t.Run("the list command reports an unknown selection", func(t *testing.T) {
-		one := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
-		two := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 20, Temperature: 344})
+		one := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, TemperatureMired: 222})
+		two := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 20, TemperatureMired: 344})
 		devices := []discovery.Device{deviceOf(one, "one", "Desk"), deviceOf(two, "two", "Studio")}
 		deps := dependencies{discoverer: discovering(devices...)}
 		var stdout bytes.Buffer
@@ -969,8 +1013,8 @@ func TestRunList(t *testing.T) {
 		}
 	})
 	t.Run("the list command reports an ambiguous selection", func(t *testing.T) {
-		one := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
-		two := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 22, Temperature: 222})
+		one := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, TemperatureMired: 222})
+		two := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 22, TemperatureMired: 222})
 		devices := []discovery.Device{deviceOf(one, "one", "Desk"), deviceOf(two, "two", "Desk")}
 		deps := dependencies{discoverer: discovering(devices...)}
 		var stdout bytes.Buffer
@@ -997,7 +1041,7 @@ func TestWriteDeviceTable(t *testing.T) {
 		statuses := []DeviceStatus{
 			{
 				ID: "one", Name: "Desk", Host: "127.0.0.1", Port: 9123,
-				On: true, Brightness: 50, Temperature: 222, Reachable: true,
+				On: true, Brightness: 50, TemperatureMired: 222, Reachable: true,
 			},
 		}
 		if err := writeDeviceTable(&stdout, statuses); err != nil {
@@ -1014,11 +1058,11 @@ func TestWriteDeviceTable(t *testing.T) {
 		statuses := []DeviceStatus{
 			{
 				ID: "one", Name: "Desk", Host: "127.0.0.1", Port: 9123,
-				On: true, Brightness: 50, Temperature: 222, Reachable: true,
+				On: true, Brightness: 50, TemperatureMired: 222, Reachable: true,
 			},
 			{
 				ID: "two", Name: "Studio", Host: "127.0.0.1", Port: 9124,
-				On: false, Brightness: 20, Temperature: 344, Reachable: true,
+				On: false, Brightness: 20, TemperatureMired: 344, Reachable: true,
 			},
 		}
 		if err := writeDeviceTable(&stdout, statuses); err != nil {
@@ -1036,7 +1080,7 @@ func TestWriteDeviceTable(t *testing.T) {
 		statuses := []DeviceStatus{
 			{
 				ID: "one", Name: "Desk", Host: "127.0.0.1", Port: 9123,
-				Brightness: 50, Temperature: 222,
+				Brightness: 50, TemperatureMired: 222,
 			},
 		}
 		if err := writeDeviceTable(&stdout, statuses); err != nil {

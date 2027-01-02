@@ -21,9 +21,9 @@ import (
 
 // LightState is the state a fake light reports.
 type LightState struct {
-	On          bool
-	Brightness  int
-	Temperature int
+	On               bool
+	Brightness       int
+	TemperatureMired int
 }
 
 // LightServer is a fake Elgato Key Light that answers on the lights endpoint.
@@ -180,7 +180,7 @@ func (f *LightServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"lights": []map[string]int{{
 			"on":          onValue(state.On),
 			"brightness":  state.Brightness,
-			"temperature": state.Temperature,
+			"temperature": state.TemperatureMired,
 		}},
 	})
 }
@@ -215,9 +215,9 @@ type putPayload struct {
 
 // putLight is the light a write request carries.
 type putLight struct {
-	On          int `json:"on"`
-	Brightness  int `json:"brightness"`
-	Temperature int `json:"temperature"`
+	On               int `json:"on"`
+	Brightness       int `json:"brightness"`
+	TemperatureMired int `json:"temperature"`
 }
 
 // stateFromPut reads the light a write request carries.
@@ -233,7 +233,7 @@ func stateFromPut(body []byte) (LightState, error) {
 	if light.On != 0 && light.On != 1 {
 		return LightState{}, fmt.Errorf("invalid power value %d", light.On)
 	}
-	return LightState{On: light.On == 1, Brightness: light.Brightness, Temperature: light.Temperature}, nil
+	return LightState{On: light.On == 1, Brightness: light.Brightness, TemperatureMired: light.TemperatureMired}, nil
 }
 
 func onValue(on bool) int {

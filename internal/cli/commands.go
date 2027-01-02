@@ -29,6 +29,7 @@ var commands = []commandSpec{
 	{name: "on", handler: runDeviceCommand},
 	{name: "off", handler: runDeviceCommand},
 	{name: "toggle", handler: runDeviceCommand},
+	{name: "set", handler: runDeviceCommand},
 	{name: "list", handler: runList},
 }
 
@@ -169,16 +170,18 @@ func deviceNames(devices []discovery.Device) string {
 	return strings.Join(names, ", ")
 }
 
-// DeviceStatus is the device dictionary the CLI prints as text or JSON.
+// DeviceStatus is the device dictionary the CLI prints as text or JSON. The
+// color temperature is in mireds, the unit of the light API; the text output
+// prints it in kelvin.
 type DeviceStatus struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Host        string `json:"host"`
-	Port        int    `json:"port"`
-	On          bool   `json:"on"`
-	Brightness  int    `json:"brightness"`
-	Temperature int    `json:"temperature"`
-	Reachable   bool   `json:"reachable"`
+	ID               string `json:"id"`
+	Name             string `json:"name"`
+	Host             string `json:"host"`
+	Port             int    `json:"port"`
+	On               bool   `json:"on"`
+	Brightness       int    `json:"brightness"`
+	TemperatureMired int    `json:"temperature"`
+	Reachable        bool   `json:"reachable"`
 }
 
 func unavailableStatus(device discovery.Device) DeviceStatus {
@@ -194,7 +197,7 @@ func readDevice(ctx context.Context, device discovery.Device, inv invocation) (D
 	status := unavailableStatus(device)
 	status.On = state.On
 	status.Brightness = state.Brightness
-	status.Temperature = state.Temperature
+	status.TemperatureMired = state.TemperatureMired
 	status.Reachable = true
 	return status, state, nil
 }
@@ -224,6 +227,15 @@ func runDeviceCommand(
 			state.On = false
 		case "toggle":
 			state.On = !state.On
+		case "set":
+			// A flag that was not given keeps the value the light reports,
+			// so a set changes only what it names.
+			if inv.brightnessSet {
+				state.Brightness = inv.brightness
+			}
+			if inv.temperatureMiredSet {
+				state.TemperatureMired = inv.temperatureMired
+			}
 		}
 		client := light.New(device.Host, device.Port, inv.timeout)
 		state, err = client.Put(ctx, state)
@@ -232,7 +244,7 @@ func runDeviceCommand(
 		}
 		status.On = state.On
 		status.Brightness = state.Brightness
-		status.Temperature = state.Temperature
+		status.TemperatureMired = state.TemperatureMired
 	}
 	return writeStatus(stdout, status, inv.json)
 }
@@ -248,7 +260,7 @@ func writeStatus(writer io.Writer, status DeviceStatus, asJSON bool) error {
 		power = "on"
 	}
 	_, err := fmt.Fprintf(writer, "Power: %s | Brightness: %d%% | Color temperature: %d K\n",
-		power, status.Brightness, light.DisplayKelvin(status.Temperature))
+		power, status.Brightness, light.DisplayKelvin(status.TemperatureMired))
 	return err
 }
 
@@ -303,14 +315,14 @@ func writeDeviceTable(writer io.Writer, statuses []DeviceStatus) error {
 	for _, status := range statuses {
 		power := "on"
 		brightness := strconv.Itoa(status.Brightness) + "%"
-		temperature := strconv.Itoa(light.DisplayKelvin(status.Temperature)) + " K"
+		kelvin := strconv.Itoa(light.DisplayKelvin(status.TemperatureMired)) + " K"
 		if !status.On {
 			power = "off"
 		}
 		if !status.Reachable {
-			power, brightness, temperature = "unavailable", "-", "-"
+			power, brightness, kelvin = "unavailable", "-", "-"
 		}
-		rows = append(rows, [5]string{status.Name, status.Host, power, brightness, temperature})
+		rows = append(rows, [5]string{status.Name, status.Host, power, brightness, kelvin})
 	}
 	widths := [4]int{}
 	for _, row := range rows {

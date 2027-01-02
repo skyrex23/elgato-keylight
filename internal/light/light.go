@@ -16,19 +16,21 @@ import (
 )
 
 const (
-	DefaultPort    = 9123
-	MinBrightness  = 0
-	MaxBrightness  = 100
-	MinTemperature = 143
-	MaxTemperature = 344
+	DefaultPort   = 9123
+	MinBrightness = 0
+	MaxBrightness = 100
+	MinMired      = 143
+	MaxMired      = 344
+	MinKelvin     = 2900
+	MaxKelvin     = 7000
 )
 
-// State is the complete state accepted by the light's HTTP API. Temperature is
-// in mireds, not kelvin.
+// State is the complete state accepted by the light's HTTP API. The color
+// temperature is in mireds, not kelvin.
 type State struct {
-	On          bool
-	Brightness  int
-	Temperature int
+	On               bool
+	Brightness       int
+	TemperatureMired int
 }
 
 // Validate checks the ranges enforced by the light API.
@@ -36,7 +38,7 @@ func (s State) Validate() error {
 	if err := ValidateBrightness(s.Brightness); err != nil {
 		return err
 	}
-	if err := ValidateMireds(s.Temperature); err != nil {
+	if err := ValidateMireds(s.TemperatureMired); err != nil {
 		return err
 	}
 	return nil
@@ -52,10 +54,21 @@ func ValidateBrightness(brightness int) error {
 
 // ValidateMireds checks a color temperature accepted by the light API.
 func ValidateMireds(mired int) error {
-	if mired < MinTemperature || mired > MaxTemperature {
-		return fmt.Errorf("temperature %d is outside %d-%d mireds", mired, MinTemperature, MaxTemperature)
+	if mired < MinMired || mired > MaxMired {
+		return fmt.Errorf("temperature %d is outside %d-%d mireds", mired, MinMired, MaxMired)
 	}
 	return nil
+}
+
+// KelvinToMired converts a supported color temperature to the mireds the
+// light API accepts. The kelvin range and the mired range do not cover the
+// same temperatures, so the result is clamped to the range of the light.
+func KelvinToMired(kelvin int) (int, error) {
+	if kelvin < MinKelvin || kelvin > MaxKelvin {
+		return 0, fmt.Errorf("temperature %d is outside %d-%d K", kelvin, MinKelvin, MaxKelvin)
+	}
+	mired := int(math.Round(1e6 / float64(kelvin)))
+	return min(max(mired, MinMired), MaxMired), nil
 }
 
 // MiredToKelvin converts a supported light temperature to kelvin.
@@ -135,9 +148,9 @@ type wirePayload struct {
 }
 
 type wireLight struct {
-	On          int `json:"on"`
-	Brightness  int `json:"brightness"`
-	Temperature int `json:"temperature"`
+	On               int `json:"on"`
+	Brightness       int `json:"brightness"`
+	TemperatureMired int `json:"temperature"`
 }
 
 func stateToWire(state State) wireLight {
@@ -145,14 +158,14 @@ func stateToWire(state State) wireLight {
 	if state.On {
 		on = 1
 	}
-	return wireLight{On: on, Brightness: state.Brightness, Temperature: state.Temperature}
+	return wireLight{On: on, Brightness: state.Brightness, TemperatureMired: state.TemperatureMired}
 }
 
 func stateFromWire(state wireLight) (State, error) {
 	if state.On != 0 && state.On != 1 {
 		return State{}, fmt.Errorf("invalid power value %d", state.On)
 	}
-	result := State{On: state.On == 1, Brightness: state.Brightness, Temperature: state.Temperature}
+	result := State{On: state.On == 1, Brightness: state.Brightness, TemperatureMired: state.TemperatureMired}
 	if err := result.Validate(); err != nil {
 		return State{}, fmt.Errorf("invalid light state: %w", err)
 	}
