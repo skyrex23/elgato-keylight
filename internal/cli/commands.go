@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/skyrex23/elgato-keylight/internal/config"
 	"github.com/skyrex23/elgato-keylight/internal/discovery"
 	"github.com/skyrex23/elgato-keylight/internal/light"
+	"github.com/skyrex23/elgato-keylight/internal/lightapi"
 )
 
 type commandHandler func(context.Context, invocation, config.Config, *dependencies, io.Writer) error
@@ -171,25 +173,36 @@ func deviceNames(devices []discovery.Device) string {
 }
 
 // DeviceStatus is the device dictionary the CLI prints as text or JSON. The
-// color temperature is in mireds, the unit of the light API; the text output
-// prints it in kelvin.
+// color temperature is in kelvin, the unit the user reads, and both outputs
+// report the same value.
 type DeviceStatus struct {
-	ID               string `json:"id"`
-	Name             string `json:"name"`
-	Host             string `json:"host"`
-	Port             int    `json:"port"`
-	On               bool   `json:"on"`
-	Brightness       int    `json:"brightness"`
-	TemperatureMired int    `json:"temperature"`
-	Reachable        bool   `json:"reachable"`
+	ID                string `json:"id"`
+	Name              string `json:"name"`
+	Host              string `json:"host"`
+	Port              int    `json:"port"`
+	On                bool   `json:"on"`
+	Brightness        int    `json:"brightness"`
+	TemperatureKelvin int    `json:"temperature"`
+	Reachable         bool   `json:"reachable"`
 }
 
 func unavailableStatus(device discovery.Device) DeviceStatus {
-	return DeviceStatus{ID: device.ID, Name: device.Name, Host: device.Host, Port: device.Port}
+	return DeviceStatus{
+		ID:   device.ID,
+		Name: device.Name,
+		Host: device.Host,
+		Port: device.Port,
+	}
+}
+
+// displayKelvin returns the color temperature as the CLI reports it: the
+// value of the light rounded to 100 K.
+func displayKelvin(kelvin int) int {
+	return int(math.Round(float64(kelvin)/100)) * 100
 }
 
 func readDevice(ctx context.Context, device discovery.Device, inv invocation) (DeviceStatus, light.State, error) {
-	client := light.New(device.Host, device.Port, inv.timeout)
+	client := lightapi.New(device.Host, device.Port, inv.timeout)
 	state, err := client.Get(ctx)
 	if err != nil {
 		return unavailableStatus(device), light.State{}, fmt.Errorf("%s: %w", device.Host, err)
@@ -197,7 +210,7 @@ func readDevice(ctx context.Context, device discovery.Device, inv invocation) (D
 	status := unavailableStatus(device)
 	status.On = state.On
 	status.Brightness = state.Brightness
-	status.TemperatureMired = state.TemperatureMired
+	status.TemperatureKelvin = displayKelvin(state.TemperatureKelvin)
 	status.Reachable = true
 	return status, state, nil
 }
@@ -233,18 +246,18 @@ func runDeviceCommand(
 			if inv.brightnessSet {
 				state.Brightness = inv.brightness
 			}
-			if inv.temperatureMiredSet {
-				state.TemperatureMired = inv.temperatureMired
+			if inv.temperatureKelvinSet {
+				state.TemperatureKelvin = inv.temperatureKelvin
 			}
 		}
-		client := light.New(device.Host, device.Port, inv.timeout)
+		client := lightapi.New(device.Host, device.Port, inv.timeout)
 		state, err = client.Put(ctx, state)
 		if err != nil {
 			return fmt.Errorf("%s: %w", device.Host, err)
 		}
 		status.On = state.On
 		status.Brightness = state.Brightness
-		status.TemperatureMired = state.TemperatureMired
+		status.TemperatureKelvin = displayKelvin(state.TemperatureKelvin)
 	}
 	return writeStatus(stdout, status, inv.json)
 }
@@ -260,7 +273,7 @@ func writeStatus(writer io.Writer, status DeviceStatus, asJSON bool) error {
 		power = "on"
 	}
 	_, err := fmt.Fprintf(writer, "Power: %s | Brightness: %d%% | Color temperature: %d K\n",
-		power, status.Brightness, light.DisplayKelvin(status.TemperatureMired))
+		power, status.Brightness, status.TemperatureKelvin)
 	return err
 }
 
@@ -315,7 +328,7 @@ func writeDeviceTable(writer io.Writer, statuses []DeviceStatus) error {
 	for _, status := range statuses {
 		power := "on"
 		brightness := strconv.Itoa(status.Brightness) + "%"
-		kelvin := strconv.Itoa(light.DisplayKelvin(status.TemperatureMired)) + " K"
+		kelvin := strconv.Itoa(status.TemperatureKelvin) + " K"
 		if !status.On {
 			power = "off"
 		}

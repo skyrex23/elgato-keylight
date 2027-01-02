@@ -236,7 +236,7 @@ func TestRun(t *testing.T) {
 		got := runCLI(t, []string{"--json", "status"}, []discovery.Device{device}, "", nil)
 		want := fmt.Sprintf(
 			"{\"id\":\"one\",\"name\":\"Desk\",\"host\":%q,\"port\":%d,"+
-				"\"on\":true,\"brightness\":65,\"temperature\":222,\"reachable\":true}\n",
+				"\"on\":true,\"brightness\":65,\"temperature\":4500,\"reachable\":true}\n",
 			device.Host, device.Port,
 		)
 		if got.code != 0 || got.stdout != want || got.stderr != "" {
@@ -357,6 +357,26 @@ func TestRun(t *testing.T) {
 			)
 		}
 	})
+	t.Run("the color temperature survives the round trip to the light", func(t *testing.T) {
+		for kelvin := 2900; kelvin <= 7000; kelvin += 100 {
+			server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 20, TemperatureMired: 222})
+			device := deviceOf(server, "one", "Desk")
+			got := runCLI(
+				t,
+				[]string{"set", fmt.Sprintf("--temperature=%d", kelvin)},
+				[]discovery.Device{device},
+				"",
+				nil,
+			)
+			want := fmt.Sprintf("Power: on | Brightness: 20%% | Color temperature: %d K\n", kelvin)
+			if got.code != 0 || got.stdout != want || got.stderr != "" {
+				t.Fatalf(
+					"Run() = code %d, stdout %q, stderr %q; want code 0 and stdout %q",
+					got.code, got.stdout, got.stderr, want,
+				)
+			}
+		}
+	})
 	t.Run("a light that is off is toggled on", func(t *testing.T) {
 		server := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 40, TemperatureMired: 143})
 		device := deviceOf(server, "one", "Desk")
@@ -407,7 +427,7 @@ func TestRun(t *testing.T) {
 		got := runCLI(t, []string{"--json", "on"}, []discovery.Device{device}, "", nil)
 		want := fmt.Sprintf(
 			"{\"id\":\"one\",\"name\":\"Desk\",\"host\":%q,\"port\":%d,"+
-				"\"on\":true,\"brightness\":20,\"temperature\":344,\"reachable\":true}\n",
+				"\"on\":true,\"brightness\":20,\"temperature\":2900,\"reachable\":true}\n",
 			device.Host, device.Port,
 		)
 		if got.code != 0 || got.stdout != want || got.stderr != "" {
@@ -434,7 +454,7 @@ func TestRun(t *testing.T) {
 		got := runCLI(t, []string{"list", "--json"}, []discovery.Device{device}, "", nil)
 		want := fmt.Sprintf(
 			"[{\"id\":\"one\",\"name\":\"Desk\",\"host\":%q,\"port\":%d,"+
-				"\"on\":true,\"brightness\":50,\"temperature\":222,\"reachable\":true}]\n",
+				"\"on\":true,\"brightness\":50,\"temperature\":4500,\"reachable\":true}]\n",
 			device.Host, device.Port,
 		)
 		if got.code != 0 || got.stdout != want || got.stderr != "" {
@@ -1060,28 +1080,28 @@ func TestParseArgs(t *testing.T) {
 			name: "the temperature with a value",
 			args: []string{"set", "--temperature", "4500"},
 			want: invocation{
-				command: "set", temperatureMired: 222, temperatureMiredSet: true, timeout: defaultTimeout,
+				command: "set", temperatureKelvin: 4500, temperatureKelvinSet: true, timeout: defaultTimeout,
 			},
 		},
 		{
 			name: "the temperature with an equal sign",
 			args: []string{"set", "--temperature=4500"},
 			want: invocation{
-				command: "set", temperatureMired: 222, temperatureMiredSet: true, timeout: defaultTimeout,
+				command: "set", temperatureKelvin: 4500, temperatureKelvinSet: true, timeout: defaultTimeout,
 			},
 		},
 		{
 			name: "the smallest temperature",
 			args: []string{"set", "--temperature=2900"},
 			want: invocation{
-				command: "set", temperatureMired: 344, temperatureMiredSet: true, timeout: defaultTimeout,
+				command: "set", temperatureKelvin: 2900, temperatureKelvinSet: true, timeout: defaultTimeout,
 			},
 		},
 		{
 			name: "the largest temperature",
 			args: []string{"set", "--temperature=7000"},
 			want: invocation{
-				command: "set", temperatureMired: 143, temperatureMiredSet: true, timeout: defaultTimeout,
+				command: "set", temperatureKelvin: 7000, temperatureKelvinSet: true, timeout: defaultTimeout,
 			},
 		},
 		{

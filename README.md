@@ -123,12 +123,13 @@ Errors go to stderr, prefixed with `elgato-keylight: `.
   "port": 9123,
   "on": true,
   "brightness": 50,
-  "temperature": 222,
+  "temperature": 4500,
   "reachable": true
 }
 ```
 
-`temperature` is in mireds (143 is 7000 K, 344 is 2900 K).
+`temperature` is the color temperature in kelvin, the same unit and the same value the text output prints, rounded to
+100 K. The value written to the light is the mired value of its API (143 is 7000 K, 344 is 2900 K).
 
 ## Configuration
 
