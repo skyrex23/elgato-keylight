@@ -12,6 +12,7 @@ import (
 	"github.com/skyrex23/elgato-keylight/internal/config"
 	"github.com/skyrex23/elgato-keylight/internal/discovery"
 	"github.com/skyrex23/elgato-keylight/internal/light"
+	"github.com/skyrex23/elgato-keylight/internal/lightapi"
 	"github.com/skyrex23/elgato-keylight/internal/testutil"
 )
 
@@ -194,7 +195,7 @@ func TestAllDevices(t *testing.T) {
 		if len(devices) != 1 || devices[0].Host != server.Host() || devices[0].Port != server.Port() {
 			t.Fatalf("allDevices() = %+v, want the configured light", devices)
 		}
-		state, err := light.New(devices[0].Host, devices[0].Port, time.Second).Get(t.Context())
+		state, err := lightapi.New(devices[0].Host, devices[0].Port, time.Second).Get(t.Context())
 		if err != nil {
 			t.Fatalf("the configured light is not reachable: %v", err)
 		}
@@ -477,6 +478,29 @@ func TestUnavailableStatus(t *testing.T) {
 	}
 }
 
+func TestDisplayKelvin(t *testing.T) {
+	tests := []struct {
+		name   string
+		kelvin int
+		want   int
+	}{
+		{name: "the smallest temperature", kelvin: 2907, want: 2900},
+		{name: "the temperature of the light", kelvin: 4505, want: 4500},
+		{name: "the largest temperature", kelvin: 6993, want: 7000},
+		{name: "rounded up to the next hundred", kelvin: 6250, want: 6300},
+		{name: "rounded up to the next hundred of a warm light", kelvin: 5882, want: 5900},
+		{name: "already a multiple of a hundred", kelvin: 4000, want: 4000},
+		{name: "the temperature of a light that cannot be read", kelvin: 0, want: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := displayKelvin(tt.kelvin); got != tt.want {
+				t.Errorf("displayKelvin(%d) = %d, want %d", tt.kelvin, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestReadDevice(t *testing.T) {
 	t.Run("a light that answers", func(t *testing.T) {
 		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 65, TemperatureMired: 222})
@@ -492,7 +516,7 @@ func TestReadDevice(t *testing.T) {
 		if got != want {
 			t.Errorf("readDevice() = %+v, want %+v", got, want)
 		}
-		wantState := light.State{On: true, Brightness: 65, TemperatureMired: 222}
+		wantState := light.State{On: true, Brightness: 65, TemperatureKelvin: 4505}
 		if state != wantState {
 			t.Errorf("readDevice() state = %+v, want %+v", state, wantState)
 		}
@@ -551,16 +575,16 @@ func TestRunDeviceCommand(t *testing.T) {
 		}
 	})
 	tests := []struct {
-		name                string
-		command             string
-		brightness          int
-		brightnessSet       bool
-		temperatureMired    int
-		temperatureMiredSet bool
-		initial             testutil.LightState
-		want                testutil.LightState
-		wantOutput          string
-		wantBody            string
+		name                 string
+		command              string
+		brightness           int
+		brightnessSet        bool
+		temperatureKelvin    int
+		temperatureKelvinSet bool
+		initial              testutil.LightState
+		want                 testutil.LightState
+		wantOutput           string
+		wantBody             string
 	}{
 		{
 			name:       "the on command turns the light on",
@@ -595,16 +619,16 @@ func TestRunDeviceCommand(t *testing.T) {
 			wantBody:   `{"numberOfLights":1,"lights":[{"on":0,"brightness":40,"temperature":143}]}`,
 		},
 		{
-			name:                "the set command writes the brightness and the temperature",
-			command:             "set",
-			brightness:          80,
-			brightnessSet:       true,
-			temperatureMired:    222,
-			temperatureMiredSet: true,
-			initial:             testutil.LightState{On: true, Brightness: 20, TemperatureMired: 344},
-			want:                testutil.LightState{On: true, Brightness: 80, TemperatureMired: 222},
-			wantOutput:          "Power: on | Brightness: 80% | Color temperature: 4500 K\n",
-			wantBody:            `{"numberOfLights":1,"lights":[{"on":1,"brightness":80,"temperature":222}]}`,
+			name:                 "the set command writes the brightness and the temperature",
+			command:              "set",
+			brightness:           80,
+			brightnessSet:        true,
+			temperatureKelvin:    4500,
+			temperatureKelvinSet: true,
+			initial:              testutil.LightState{On: true, Brightness: 20, TemperatureMired: 344},
+			want:                 testutil.LightState{On: true, Brightness: 80, TemperatureMired: 222},
+			wantOutput:           "Power: on | Brightness: 80% | Color temperature: 4500 K\n",
+			wantBody:             `{"numberOfLights":1,"lights":[{"on":1,"brightness":80,"temperature":222}]}`,
 		},
 		{
 			name:          "the set command writes the brightness alone",
@@ -617,14 +641,14 @@ func TestRunDeviceCommand(t *testing.T) {
 			wantBody:      `{"numberOfLights":1,"lights":[{"on":0,"brightness":0,"temperature":344}]}`,
 		},
 		{
-			name:                "the set command writes the temperature alone",
-			command:             "set",
-			temperatureMired:    143,
-			temperatureMiredSet: true,
-			initial:             testutil.LightState{On: true, Brightness: 20, TemperatureMired: 344},
-			want:                testutil.LightState{On: true, Brightness: 20, TemperatureMired: 143},
-			wantOutput:          "Power: on | Brightness: 20% | Color temperature: 7000 K\n",
-			wantBody:            `{"numberOfLights":1,"lights":[{"on":1,"brightness":20,"temperature":143}]}`,
+			name:                 "the set command writes the temperature alone",
+			command:              "set",
+			temperatureKelvin:    7000,
+			temperatureKelvinSet: true,
+			initial:              testutil.LightState{On: true, Brightness: 20, TemperatureMired: 344},
+			want:                 testutil.LightState{On: true, Brightness: 20, TemperatureMired: 143},
+			wantOutput:           "Power: on | Brightness: 20% | Color temperature: 7000 K\n",
+			wantBody:             `{"numberOfLights":1,"lights":[{"on":1,"brightness":20,"temperature":143}]}`,
 		},
 	}
 	for _, tt := range tests {
@@ -634,12 +658,12 @@ func TestRunDeviceCommand(t *testing.T) {
 			deps := dependencies{discoverer: discovering(device)}
 			var stdout bytes.Buffer
 			inv := invocation{
-				command:             tt.command,
-				brightness:          tt.brightness,
-				brightnessSet:       tt.brightnessSet,
-				temperatureMired:    tt.temperatureMired,
-				temperatureMiredSet: tt.temperatureMiredSet,
-				timeout:             2 * time.Second,
+				command:              tt.command,
+				brightness:           tt.brightness,
+				brightnessSet:        tt.brightnessSet,
+				temperatureKelvin:    tt.temperatureKelvin,
+				temperatureKelvinSet: tt.temperatureKelvinSet,
+				timeout:              2 * time.Second,
 			}
 			err := runDeviceCommand(
 				t.Context(),

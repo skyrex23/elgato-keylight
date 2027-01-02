@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/skyrex23/elgato-keylight/internal/config"
 	"github.com/skyrex23/elgato-keylight/internal/discovery"
 	"github.com/skyrex23/elgato-keylight/internal/light"
+	"github.com/skyrex23/elgato-keylight/internal/lightapi"
 )
 
 type commandHandler func(context.Context, invocation, config.Config, *dependencies, io.Writer) error
@@ -193,8 +195,14 @@ func unavailableStatus(device discovery.Device) DeviceStatus {
 	}
 }
 
+// displayKelvin returns the color temperature as the CLI reports it: the
+// value of the light rounded to 100 K.
+func displayKelvin(kelvin int) int {
+	return int(math.Round(float64(kelvin)/100)) * 100
+}
+
 func readDevice(ctx context.Context, device discovery.Device, inv invocation) (DeviceStatus, light.State, error) {
-	client := light.New(device.Host, device.Port, inv.timeout)
+	client := lightapi.New(device.Host, device.Port, inv.timeout)
 	state, err := client.Get(ctx)
 	if err != nil {
 		return unavailableStatus(device), light.State{}, fmt.Errorf("%s: %w", device.Host, err)
@@ -202,7 +210,7 @@ func readDevice(ctx context.Context, device discovery.Device, inv invocation) (D
 	status := unavailableStatus(device)
 	status.On = state.On
 	status.Brightness = state.Brightness
-	status.TemperatureKelvin = light.DisplayKelvin(state.TemperatureMired)
+	status.TemperatureKelvin = displayKelvin(state.TemperatureKelvin)
 	status.Reachable = true
 	return status, state, nil
 }
@@ -238,18 +246,18 @@ func runDeviceCommand(
 			if inv.brightnessSet {
 				state.Brightness = inv.brightness
 			}
-			if inv.temperatureMiredSet {
-				state.TemperatureMired = inv.temperatureMired
+			if inv.temperatureKelvinSet {
+				state.TemperatureKelvin = inv.temperatureKelvin
 			}
 		}
-		client := light.New(device.Host, device.Port, inv.timeout)
+		client := lightapi.New(device.Host, device.Port, inv.timeout)
 		state, err = client.Put(ctx, state)
 		if err != nil {
 			return fmt.Errorf("%s: %w", device.Host, err)
 		}
 		status.On = state.On
 		status.Brightness = state.Brightness
-		status.TemperatureKelvin = light.DisplayKelvin(state.TemperatureMired)
+		status.TemperatureKelvin = displayKelvin(state.TemperatureKelvin)
 	}
 	return writeStatus(stdout, status, inv.json)
 }

@@ -83,17 +83,17 @@ Environment:
 `
 
 type invocation struct {
-	command             string
-	host                string
-	hostSet             bool
-	device              string
-	deviceSet           bool
-	timeout             time.Duration
-	json                bool
-	brightness          int
-	brightnessSet       bool
-	temperatureMired    int
-	temperatureMiredSet bool
+	command              string
+	host                 string
+	hostSet              bool
+	device               string
+	deviceSet            bool
+	timeout              time.Duration
+	json                 bool
+	brightness           int
+	brightnessSet        bool
+	temperatureKelvin    int
+	temperatureKelvinSet bool
 }
 
 // Run executes one CLI invocation and returns its process exit code.
@@ -240,11 +240,7 @@ func parseArgs(args []string) (invocation, bool, error) {
 			inv.brightness, inv.brightnessSet = brightness, true
 		case "--temperature":
 			kelvin, err := strconv.Atoi(value)
-			mired := 0
-			if err == nil {
-				mired, err = light.KelvinToMired(kelvin)
-			}
-			if err != nil {
+			if err != nil || kelvin < light.MinKelvin || kelvin > light.MaxKelvin {
 				return invocation{}, false, fmt.Errorf(
 					"invalid value %q for --temperature: expected an integer from %d to %d",
 					value,
@@ -252,7 +248,7 @@ func parseArgs(args []string) (invocation, bool, error) {
 					light.MaxKelvin,
 				)
 			}
-			inv.temperatureMired, inv.temperatureMiredSet = mired, true
+			inv.temperatureKelvin, inv.temperatureKelvinSet = kelvin, true
 		}
 	}
 	if inv.command == "" {
@@ -261,10 +257,10 @@ func parseArgs(args []string) (invocation, bool, error) {
 	if !knownCommand(inv.command) {
 		return invocation{}, false, fmt.Errorf("unknown command %q", inv.command)
 	}
-	if inv.command != "set" && (inv.brightnessSet || inv.temperatureMiredSet) {
+	if inv.command != "set" && (inv.brightnessSet || inv.temperatureKelvinSet) {
 		return invocation{}, false, errors.New("--brightness and --temperature are only valid with set")
 	}
-	if inv.command == "set" && !inv.brightnessSet && !inv.temperatureMiredSet {
+	if inv.command == "set" && !inv.brightnessSet && !inv.temperatureKelvinSet {
 		return invocation{}, false, errors.New("set requires --brightness and/or --temperature")
 	}
 	return inv, false, nil
