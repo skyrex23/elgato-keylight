@@ -23,44 +23,44 @@ func TestStateValidate(t *testing.T) {
 	}{
 		{
 			name:  "valid state",
-			state: State{On: true, Brightness: 50, Temperature: 222},
+			state: State{On: true, Brightness: 50, TemperatureMired: 222},
 		},
 		{
 			name:  "brightness at the minimum",
-			state: State{Brightness: MinBrightness, Temperature: MinTemperature},
+			state: State{Brightness: MinBrightness, TemperatureMired: MinMired},
 		},
 		{
 			name:  "brightness at the maximum",
-			state: State{Brightness: MaxBrightness, Temperature: MaxTemperature},
+			state: State{Brightness: MaxBrightness, TemperatureMired: MaxMired},
 		},
 		{
 			name:    "brightness below the range",
-			state:   State{Brightness: MinBrightness - 1, Temperature: 222},
+			state:   State{Brightness: MinBrightness - 1, TemperatureMired: 222},
 			wantErr: fmt.Sprintf("brightness %d is outside %d-%d", MinBrightness-1, MinBrightness, MaxBrightness),
 		},
 		{
 			name:    "brightness above the range",
-			state:   State{Brightness: MaxBrightness + 1, Temperature: 222},
+			state:   State{Brightness: MaxBrightness + 1, TemperatureMired: 222},
 			wantErr: fmt.Sprintf("brightness %d is outside %d-%d", MaxBrightness+1, MinBrightness, MaxBrightness),
 		},
 		{
 			name:  "temperature below the range",
-			state: State{Brightness: 50, Temperature: MinTemperature - 1},
+			state: State{Brightness: 50, TemperatureMired: MinMired - 1},
 			wantErr: fmt.Sprintf(
 				"temperature %d is outside %d-%d mireds",
-				MinTemperature-1,
-				MinTemperature,
-				MaxTemperature,
+				MinMired-1,
+				MinMired,
+				MaxMired,
 			),
 		},
 		{
 			name:  "temperature above the range",
-			state: State{Brightness: 50, Temperature: MaxTemperature + 1},
+			state: State{Brightness: 50, TemperatureMired: MaxMired + 1},
 			wantErr: fmt.Sprintf(
 				"temperature %d is outside %d-%d mireds",
-				MaxTemperature+1,
-				MinTemperature,
-				MaxTemperature,
+				MaxMired+1,
+				MinMired,
+				MaxMired,
 			),
 		},
 	}
@@ -128,27 +128,27 @@ func TestValidateMireds(t *testing.T) {
 		mired   int
 		wantErr string
 	}{
-		{name: "minimum", mired: MinTemperature},
+		{name: "minimum", mired: MinMired},
 		{name: "middle of the range", mired: 222},
-		{name: "maximum", mired: MaxTemperature},
+		{name: "maximum", mired: MaxMired},
 		{
 			name:  "below the range",
-			mired: MinTemperature - 1,
+			mired: MinMired - 1,
 			wantErr: fmt.Sprintf(
 				"temperature %d is outside %d-%d mireds",
-				MinTemperature-1,
-				MinTemperature,
-				MaxTemperature,
+				MinMired-1,
+				MinMired,
+				MaxMired,
 			),
 		},
 		{
 			name:  "above the range",
-			mired: MaxTemperature + 1,
+			mired: MaxMired + 1,
 			wantErr: fmt.Sprintf(
 				"temperature %d is outside %d-%d mireds",
-				MaxTemperature+1,
-				MinTemperature,
-				MaxTemperature,
+				MaxMired+1,
+				MinMired,
+				MaxMired,
 			),
 		},
 	}
@@ -178,9 +178,9 @@ func TestKelvinToMired(t *testing.T) {
 		want    int
 		wantErr string
 	}{
-		{name: "minimum", kelvin: MinKelvin, want: MaxTemperature},
+		{name: "minimum", kelvin: MinKelvin, want: MaxMired},
 		{name: "middle of the range", kelvin: 4500, want: 222},
-		{name: "maximum", kelvin: MaxKelvin, want: MinTemperature},
+		{name: "maximum", kelvin: MaxKelvin, want: MinMired},
 		{
 			name:    "below the range",
 			kelvin:  MinKelvin - 1,
@@ -221,27 +221,27 @@ func TestMiredToKelvin(t *testing.T) {
 		want    int
 		wantErr string
 	}{
-		{name: "minimum", mired: MinTemperature, want: 6993},
+		{name: "minimum", mired: MinMired, want: 6993},
 		{name: "middle of the range", mired: 222, want: 4505},
-		{name: "maximum", mired: MaxTemperature, want: 2907},
+		{name: "maximum", mired: MaxMired, want: 2907},
 		{
 			name:  "below the range",
-			mired: MinTemperature - 1,
+			mired: MinMired - 1,
 			wantErr: fmt.Sprintf(
 				"temperature %d is outside %d-%d mireds",
-				MinTemperature-1,
-				MinTemperature,
-				MaxTemperature,
+				MinMired-1,
+				MinMired,
+				MaxMired,
 			),
 		},
 		{
 			name:  "above the range",
-			mired: MaxTemperature + 1,
+			mired: MaxMired + 1,
 			wantErr: fmt.Sprintf(
 				"temperature %d is outside %d-%d mireds",
-				MaxTemperature+1,
-				MinTemperature,
-				MaxTemperature,
+				MaxMired+1,
+				MinMired,
+				MaxMired,
 			),
 		},
 	}
@@ -273,14 +273,14 @@ func TestDisplayKelvin(t *testing.T) {
 		mired int
 		want  int
 	}{
-		{name: "minimum", mired: MinTemperature, want: 7000},
+		{name: "minimum", mired: MinMired, want: 7000},
 		{name: "middle of the range", mired: 222, want: 4500},
-		{name: "maximum", mired: MaxTemperature, want: 2900},
+		{name: "maximum", mired: MaxMired, want: 2900},
 		{name: "rounded up to the next hundred", mired: 160, want: 6300},
 		{name: "rounded up to the next hundred of a warm light", mired: 170, want: 5900},
 		{name: "already a multiple of a hundred", mired: 250, want: 4000},
-		{name: "below the range", mired: MinTemperature - 1, want: 0},
-		{name: "above the range", mired: MaxTemperature + 1, want: 0},
+		{name: "below the range", mired: MinMired - 1, want: 0},
+		{name: "above the range", mired: MaxMired + 1, want: 0},
 		{name: "zero", mired: 0, want: 0},
 	}
 	for _, tt := range tests {
@@ -456,23 +456,23 @@ func TestStateToWire(t *testing.T) {
 	}{
 		{
 			name:  "a light that is on",
-			state: State{On: true, Brightness: 65, Temperature: 222},
-			want:  wireLight{On: 1, Brightness: 65, Temperature: 222},
+			state: State{On: true, Brightness: 65, TemperatureMired: 222},
+			want:  wireLight{On: 1, Brightness: 65, TemperatureMired: 222},
 		},
 		{
 			name:  "a light that is off",
-			state: State{On: false, Brightness: 65, Temperature: 222},
-			want:  wireLight{On: 0, Brightness: 65, Temperature: 222},
+			state: State{On: false, Brightness: 65, TemperatureMired: 222},
+			want:  wireLight{On: 0, Brightness: 65, TemperatureMired: 222},
 		},
 		{
 			name:  "the lowest accepted values",
-			state: State{Brightness: MinBrightness, Temperature: MinTemperature},
-			want:  wireLight{On: 0, Brightness: MinBrightness, Temperature: MinTemperature},
+			state: State{Brightness: MinBrightness, TemperatureMired: MinMired},
+			want:  wireLight{On: 0, Brightness: MinBrightness, TemperatureMired: MinMired},
 		},
 		{
 			name:  "the highest accepted values",
-			state: State{On: true, Brightness: MaxBrightness, Temperature: MaxTemperature},
-			want:  wireLight{On: 1, Brightness: MaxBrightness, Temperature: MaxTemperature},
+			state: State{On: true, Brightness: MaxBrightness, TemperatureMired: MaxMired},
+			want:  wireLight{On: 1, Brightness: MaxBrightness, TemperatureMired: MaxMired},
 		},
 	}
 	for _, tt := range tests {
@@ -493,22 +493,22 @@ func TestStateFromWire(t *testing.T) {
 	}{
 		{
 			name: "a valid answer",
-			wire: wireLight{On: 1, Brightness: 50, Temperature: 222},
-			want: State{On: true, Brightness: 50, Temperature: 222},
+			wire: wireLight{On: 1, Brightness: 50, TemperatureMired: 222},
+			want: State{On: true, Brightness: 50, TemperatureMired: 222},
 		},
 		{
 			name: "a light that is off",
-			wire: wireLight{On: 0, Brightness: 0, Temperature: MinTemperature},
-			want: State{On: false, Brightness: 0, Temperature: MinTemperature},
+			wire: wireLight{On: 0, Brightness: 0, TemperatureMired: MinMired},
+			want: State{On: false, Brightness: 0, TemperatureMired: MinMired},
 		},
 		{
 			name:    "an invalid power value",
-			wire:    wireLight{On: 2, Brightness: 50, Temperature: 222},
+			wire:    wireLight{On: 2, Brightness: 50, TemperatureMired: 222},
 			wantErr: "invalid power value 2",
 		},
 		{
 			name: "a brightness below the range",
-			wire: wireLight{On: 1, Brightness: MinBrightness - 1, Temperature: 222},
+			wire: wireLight{On: 1, Brightness: MinBrightness - 1, TemperatureMired: 222},
 			wantErr: fmt.Sprintf(
 				"invalid light state: brightness %d is outside %d-%d",
 				MinBrightness-1,
@@ -518,7 +518,7 @@ func TestStateFromWire(t *testing.T) {
 		},
 		{
 			name: "a brightness above the range",
-			wire: wireLight{On: 1, Brightness: MaxBrightness + 1, Temperature: 222},
+			wire: wireLight{On: 1, Brightness: MaxBrightness + 1, TemperatureMired: 222},
 			wantErr: fmt.Sprintf(
 				"invalid light state: brightness %d is outside %d-%d",
 				MaxBrightness+1,
@@ -528,22 +528,22 @@ func TestStateFromWire(t *testing.T) {
 		},
 		{
 			name: "a temperature below the range",
-			wire: wireLight{On: 1, Brightness: 50, Temperature: MinTemperature - 1},
+			wire: wireLight{On: 1, Brightness: 50, TemperatureMired: MinMired - 1},
 			wantErr: fmt.Sprintf(
 				"invalid light state: temperature %d is outside %d-%d mireds",
-				MinTemperature-1,
-				MinTemperature,
-				MaxTemperature,
+				MinMired-1,
+				MinMired,
+				MaxMired,
 			),
 		},
 		{
 			name: "a temperature above the range",
-			wire: wireLight{On: 1, Brightness: 50, Temperature: MaxTemperature + 1},
+			wire: wireLight{On: 1, Brightness: 50, TemperatureMired: MaxMired + 1},
 			wantErr: fmt.Sprintf(
 				"invalid light state: temperature %d is outside %d-%d mireds",
-				MaxTemperature+1,
-				MinTemperature,
-				MaxTemperature,
+				MaxMired+1,
+				MinMired,
+				MaxMired,
 			),
 		},
 	}
@@ -570,7 +570,7 @@ func TestStateFromWire(t *testing.T) {
 }
 
 func TestClientGet(t *testing.T) {
-	reported := testutil.LightState{On: true, Brightness: 65, Temperature: 222}
+	reported := testutil.LightState{On: true, Brightness: 65, TemperatureMired: 222}
 	tests := []struct {
 		name       string
 		host       string
@@ -586,7 +586,7 @@ func TestClientGet(t *testing.T) {
 	}{
 		{
 			name: "the state the device reports",
-			want: State{On: true, Brightness: 65, Temperature: 222},
+			want: State{On: true, Brightness: 65, TemperatureMired: 222},
 		},
 		{
 			name:    "a non-2xx status",
@@ -700,7 +700,7 @@ func TestClientGet(t *testing.T) {
 }
 
 func TestClientPut(t *testing.T) {
-	reported := testutil.LightState{On: true, Brightness: 65, Temperature: 222}
+	reported := testutil.LightState{On: true, Brightness: 65, TemperatureMired: 222}
 	tests := []struct {
 		name         string
 		state        State
@@ -717,83 +717,83 @@ func TestClientPut(t *testing.T) {
 	}{
 		{
 			name:         "the state the device confirms",
-			state:        State{On: true, Brightness: 65, Temperature: 222},
-			want:         State{On: true, Brightness: 65, Temperature: 222},
+			state:        State{On: true, Brightness: 65, TemperatureMired: 222},
+			want:         State{On: true, Brightness: 65, TemperatureMired: 222},
 			wantRequests: 1,
 		},
 		{
 			name:         "a light that is turned off",
-			state:        State{On: false, Brightness: 65, Temperature: 222},
-			want:         State{On: false, Brightness: 65, Temperature: 222},
+			state:        State{On: false, Brightness: 65, TemperatureMired: 222},
+			want:         State{On: false, Brightness: 65, TemperatureMired: 222},
 			wantRequests: 1,
 		},
 		{
 			name:         "the lowest accepted values",
-			state:        State{Brightness: MinBrightness, Temperature: MinTemperature},
-			want:         State{Brightness: MinBrightness, Temperature: MinTemperature},
+			state:        State{Brightness: MinBrightness, TemperatureMired: MinMired},
+			want:         State{Brightness: MinBrightness, TemperatureMired: MinMired},
 			wantRequests: 1,
 		},
 		{
 			name:         "the highest accepted values",
-			state:        State{On: true, Brightness: MaxBrightness, Temperature: MaxTemperature},
-			want:         State{On: true, Brightness: MaxBrightness, Temperature: MaxTemperature},
+			state:        State{On: true, Brightness: MaxBrightness, TemperatureMired: MaxMired},
+			want:         State{On: true, Brightness: MaxBrightness, TemperatureMired: MaxMired},
 			wantRequests: 1,
 		},
 		{
 			name:         "a brightness above the range",
-			state:        State{Brightness: MaxBrightness + 1, Temperature: 222},
+			state:        State{Brightness: MaxBrightness + 1, TemperatureMired: 222},
 			wantErr:      fmt.Sprintf("brightness %d is outside %d-%d", MaxBrightness+1, MinBrightness, MaxBrightness),
 			wantRequests: 0,
 		},
 		{
 			name:  "a temperature above the range",
-			state: State{Brightness: 50, Temperature: MaxTemperature + 1},
+			state: State{Brightness: 50, TemperatureMired: MaxMired + 1},
 			wantErr: fmt.Sprintf(
 				"temperature %d is outside %d-%d mireds",
-				MaxTemperature+1,
-				MinTemperature,
-				MaxTemperature,
+				MaxMired+1,
+				MinMired,
+				MaxMired,
 			),
 			wantRequests: 0,
 		},
 		{
 			name:         "an empty host",
-			state:        State{On: true, Brightness: 65, Temperature: 222},
+			state:        State{On: true, Brightness: 65, TemperatureMired: 222},
 			emptyHost:    true,
 			wantErrIs:    errEmptyHost,
 			wantRequests: 0,
 		},
 		{
 			name:         "a non-2xx status",
-			state:        State{On: true, Brightness: 65, Temperature: 222},
+			state:        State{On: true, Brightness: 65, TemperatureMired: 222},
 			setup:        func(fake *testutil.LightServer) { fake.SetStatus(http.StatusInternalServerError) },
 			wantErr:      "PUT lights: unexpected HTTP status 500 Internal Server Error",
 			wantRequests: 1,
 		},
 		{
 			name:         "a malformed body",
-			state:        State{On: true, Brightness: 65, Temperature: 222},
+			state:        State{On: true, Brightness: 65, TemperatureMired: 222},
 			setup:        func(fake *testutil.LightServer) { fake.SetMalformed(true) },
 			wantPrefix:   "PUT lights: decode response:",
 			wantRequests: 1,
 		},
 		{
 			name:         "a body without lights",
-			state:        State{On: true, Brightness: 65, Temperature: 222},
+			state:        State{On: true, Brightness: 65, TemperatureMired: 222},
 			setup:        func(fake *testutil.LightServer) { fake.SetRawBody(`{"lights":[]}`) },
 			wantErr:      "PUT lights: response contains no lights",
 			wantRequests: 1,
 		},
 		{
 			name:         "a cancelled context",
-			state:        State{On: true, Brightness: 65, Temperature: 222},
+			state:        State{On: true, Brightness: 65, TemperatureMired: 222},
 			cancelled:    true,
 			wantErrIs:    context.Canceled,
 			wantRequests: 0,
 		},
 		{
 			name:         "a timeout",
-			state:        State{On: true, Brightness: 65, Temperature: 222},
+			state:        State{On: true, Brightness: 65, TemperatureMired: 222},
 			timeout:      20 * time.Millisecond,
 			setup:        func(fake *testutil.LightServer) { fake.SetDelay(200) },
 			wantErrIs:    context.DeadlineExceeded,
@@ -801,7 +801,7 @@ func TestClientPut(t *testing.T) {
 		},
 		{
 			name:         "a host that cannot form an URL",
-			state:        State{On: true, Brightness: 65, Temperature: 222},
+			state:        State{On: true, Brightness: 65, TemperatureMired: 222},
 			host:         "bad host",
 			wantPrefix:   "create PUT request: ",
 			wantRequests: 0,
@@ -873,7 +873,7 @@ func TestClientPutRequest(t *testing.T) {
 		fake := testutil.NewLightServer(t, testutil.LightState{})
 		client := New(fake.Host(), fake.Port(), time.Second)
 
-		if _, err := client.Put(t.Context(), State{On: true, Brightness: 65, Temperature: 222}); err != nil {
+		if _, err := client.Put(t.Context(), State{On: true, Brightness: 65, TemperatureMired: 222}); err != nil {
 			t.Fatalf("Client.Put() error = %v, want nil", err)
 		}
 		if fake.LastMethod() != http.MethodPut {
@@ -885,9 +885,9 @@ func TestClientPutRequest(t *testing.T) {
 		var payload struct {
 			NumberOfLights int `json:"numberOfLights"`
 			Lights         []struct {
-				On          int `json:"on"`
-				Brightness  int `json:"brightness"`
-				Temperature int `json:"temperature"`
+				On               int `json:"on"`
+				Brightness       int `json:"brightness"`
+				TemperatureMired int `json:"temperature"`
 			} `json:"lights"`
 		}
 		if err := json.Unmarshal(fake.LastBody(), &payload); err != nil {
@@ -900,7 +900,7 @@ func TestClientPutRequest(t *testing.T) {
 			t.Fatalf("the body carries %d lights, want 1", len(payload.Lights))
 		}
 		light := payload.Lights[0]
-		if light.On != 1 || light.Brightness != 65 || light.Temperature != 222 {
+		if light.On != 1 || light.Brightness != 65 || light.TemperatureMired != 222 {
 			t.Errorf("light = %+v, want on with brightness 65 and temperature 222", light)
 		}
 	})
@@ -916,7 +916,7 @@ func TestClientPutRequest(t *testing.T) {
 
 		host, port := addressOf(t, server.URL)
 		client := New(host, port, time.Second)
-		if _, err := client.Put(t.Context(), State{On: true, Brightness: 65, Temperature: 222}); err != nil {
+		if _, err := client.Put(t.Context(), State{On: true, Brightness: 65, TemperatureMired: 222}); err != nil {
 			t.Fatalf("Client.Put() error = %v, want nil", err)
 		}
 		if contentType != "application/json" {
@@ -930,11 +930,11 @@ func TestClientPutReturnsTheConfirmedState(t *testing.T) {
 	fake.SetRawBody(`{"numberOfLights":1,"lights":[{"on":0,"brightness":10,"temperature":300}]}`)
 	client := New(fake.Host(), fake.Port(), time.Second)
 
-	got, err := client.Put(t.Context(), State{On: true, Brightness: 65, Temperature: 222})
+	got, err := client.Put(t.Context(), State{On: true, Brightness: 65, TemperatureMired: 222})
 	if err != nil {
 		t.Fatalf("Client.Put() error = %v, want nil", err)
 	}
-	want := State{On: false, Brightness: 10, Temperature: 300}
+	want := State{On: false, Brightness: 10, TemperatureMired: 300}
 	if got != want {
 		t.Errorf("Client.Put() = %+v, want %+v", got, want)
 	}
@@ -959,7 +959,7 @@ func TestDecodeState(t *testing.T) {
 			name:      "a valid answer",
 			operation: "GET",
 			body:      `{"lights":[{"on":1,"brightness":50,"temperature":222}]}`,
-			want:      State{On: true, Brightness: 50, Temperature: 222},
+			want:      State{On: true, Brightness: 50, TemperatureMired: 222},
 		},
 		{
 			name:      "the operation is named in the message",

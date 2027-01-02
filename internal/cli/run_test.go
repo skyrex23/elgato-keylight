@@ -204,7 +204,7 @@ func TestDependenciesGetenv(t *testing.T) {
 
 func TestRun(t *testing.T) {
 	t.Run("the status of a light that is on", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 65, Temperature: 222})
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 65, TemperatureMired: 222})
 		device := deviceOf(server, "one", "Desk")
 		got := runCLI(t, []string{"status"}, []discovery.Device{device}, "", nil)
 		want := "Power: on | Brightness: 65% | Color temperature: 4500 K\n"
@@ -219,7 +219,7 @@ func TestRun(t *testing.T) {
 		}
 	})
 	t.Run("the status of a light that is off", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 20, Temperature: 344})
+		server := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 20, TemperatureMired: 344})
 		device := deviceOf(server, "one", "Desk")
 		got := runCLI(t, []string{"status"}, []discovery.Device{device}, "", nil)
 		want := "Power: off | Brightness: 20% | Color temperature: 2900 K\n"
@@ -231,7 +231,7 @@ func TestRun(t *testing.T) {
 		}
 	})
 	t.Run("the status as JSON", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 65, Temperature: 222})
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 65, TemperatureMired: 222})
 		device := deviceOf(server, "one", "Desk")
 		got := runCLI(t, []string{"--json", "status"}, []discovery.Device{device}, "", nil)
 		want := fmt.Sprintf(
@@ -247,7 +247,7 @@ func TestRun(t *testing.T) {
 		}
 	})
 	t.Run("the light is turned on", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 20, Temperature: 344})
+		server := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 20, TemperatureMired: 344})
 		device := deviceOf(server, "one", "Desk")
 		got := runCLI(t, []string{"on"}, []discovery.Device{device}, "", nil)
 		want := "Power: on | Brightness: 20% | Color temperature: 2900 K\n"
@@ -257,7 +257,7 @@ func TestRun(t *testing.T) {
 				got.code, got.stdout, got.stderr, want,
 			)
 		}
-		state := testutil.LightState{On: true, Brightness: 20, Temperature: 344}
+		state := testutil.LightState{On: true, Brightness: 20, TemperatureMired: 344}
 		if got := server.State(); got != state {
 			t.Errorf("the light is %+v, want %+v", got, state)
 		}
@@ -269,7 +269,7 @@ func TestRun(t *testing.T) {
 		}
 	})
 	t.Run("the light is turned off", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 20, Temperature: 344})
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 20, TemperatureMired: 344})
 		device := deviceOf(server, "one", "Desk")
 		got := runCLI(t, []string{"off"}, []discovery.Device{device}, "", nil)
 		want := "Power: off | Brightness: 20% | Color temperature: 2900 K\n"
@@ -279,7 +279,7 @@ func TestRun(t *testing.T) {
 				got.code, got.stdout, got.stderr, want,
 			)
 		}
-		state := testutil.LightState{On: false, Brightness: 20, Temperature: 344}
+		state := testutil.LightState{On: false, Brightness: 20, TemperatureMired: 344}
 		if got := server.State(); got != state {
 			t.Errorf("the light is %+v, want %+v", got, state)
 		}
@@ -291,7 +291,7 @@ func TestRun(t *testing.T) {
 		}
 	})
 	t.Run("the brightness and the temperature of the light are set", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 20, Temperature: 344})
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 20, TemperatureMired: 344})
 		device := deviceOf(server, "one", "Desk")
 		args := []string{"set", "--brightness", "80", "--temperature=4500"}
 		got := runCLI(t, args, []discovery.Device{device}, "", nil)
@@ -302,7 +302,7 @@ func TestRun(t *testing.T) {
 				got.code, got.stdout, got.stderr, want,
 			)
 		}
-		state := testutil.LightState{On: true, Brightness: 80, Temperature: 222}
+		state := testutil.LightState{On: true, Brightness: 80, TemperatureMired: 222}
 		if got := server.State(); got != state {
 			t.Errorf("the light is %+v, want %+v", got, state)
 		}
@@ -314,7 +314,7 @@ func TestRun(t *testing.T) {
 		}
 	})
 	t.Run("only the brightness of the light is set", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 20, Temperature: 344})
+		server := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 20, TemperatureMired: 344})
 		device := deviceOf(server, "one", "Desk")
 		got := runCLI(t, []string{"set", "--brightness=80"}, []discovery.Device{device}, "", nil)
 		want := "Power: off | Brightness: 80% | Color temperature: 2900 K\n"
@@ -324,7 +324,7 @@ func TestRun(t *testing.T) {
 				got.code, got.stdout, got.stderr, want,
 			)
 		}
-		state := testutil.LightState{On: false, Brightness: 80, Temperature: 344}
+		state := testutil.LightState{On: false, Brightness: 80, TemperatureMired: 344}
 		if got := server.State(); got != state {
 			t.Errorf("the light is %+v, want %+v", got, state)
 		}
@@ -336,7 +336,7 @@ func TestRun(t *testing.T) {
 		}
 	})
 	t.Run("only the temperature of the light is set", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 20, Temperature: 344})
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 20, TemperatureMired: 344})
 		device := deviceOf(server, "one", "Desk")
 		got := runCLI(t, []string{"set", "--temperature=4500"}, []discovery.Device{device}, "", nil)
 		want := "Power: on | Brightness: 20% | Color temperature: 4500 K\n"
@@ -346,7 +346,7 @@ func TestRun(t *testing.T) {
 				got.code, got.stdout, got.stderr, want,
 			)
 		}
-		state := testutil.LightState{On: true, Brightness: 20, Temperature: 222}
+		state := testutil.LightState{On: true, Brightness: 20, TemperatureMired: 222}
 		if got := server.State(); got != state {
 			t.Errorf("the light is %+v, want %+v", got, state)
 		}
@@ -358,7 +358,7 @@ func TestRun(t *testing.T) {
 		}
 	})
 	t.Run("a light that is off is toggled on", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 40, Temperature: 143})
+		server := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 40, TemperatureMired: 143})
 		device := deviceOf(server, "one", "Desk")
 		got := runCLI(t, []string{"toggle"}, []discovery.Device{device}, "", nil)
 		want := "Power: on | Brightness: 40% | Color temperature: 7000 K\n"
@@ -368,7 +368,7 @@ func TestRun(t *testing.T) {
 				got.code, got.stdout, got.stderr, want,
 			)
 		}
-		state := testutil.LightState{On: true, Brightness: 40, Temperature: 143}
+		state := testutil.LightState{On: true, Brightness: 40, TemperatureMired: 143}
 		if got := server.State(); got != state {
 			t.Errorf("the light is %+v, want %+v", got, state)
 		}
@@ -380,7 +380,7 @@ func TestRun(t *testing.T) {
 		}
 	})
 	t.Run("a light that is on is toggled off", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 40, Temperature: 143})
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 40, TemperatureMired: 143})
 		device := deviceOf(server, "one", "Desk")
 		got := runCLI(t, []string{"toggle"}, []discovery.Device{device}, "", nil)
 		want := "Power: off | Brightness: 40% | Color temperature: 7000 K\n"
@@ -390,7 +390,7 @@ func TestRun(t *testing.T) {
 				got.code, got.stdout, got.stderr, want,
 			)
 		}
-		state := testutil.LightState{On: false, Brightness: 40, Temperature: 143}
+		state := testutil.LightState{On: false, Brightness: 40, TemperatureMired: 143}
 		if got := server.State(); got != state {
 			t.Errorf("the light is %+v, want %+v", got, state)
 		}
@@ -402,7 +402,7 @@ func TestRun(t *testing.T) {
 		}
 	})
 	t.Run("a power command as JSON", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 20, Temperature: 344})
+		server := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 20, TemperatureMired: 344})
 		device := deviceOf(server, "one", "Desk")
 		got := runCLI(t, []string{"--json", "on"}, []discovery.Device{device}, "", nil)
 		want := fmt.Sprintf(
@@ -418,7 +418,7 @@ func TestRun(t *testing.T) {
 		}
 	})
 	t.Run("the list command prints every light", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, TemperatureMired: 222})
 		device := deviceOf(server, "one", "Desk")
 		got := runCLI(t, []string{"list"}, []discovery.Device{device}, "", nil)
 		want := "NAME  HOST       POWER  BRIGHTNESS  TEMPERATURE\n" +
@@ -429,7 +429,7 @@ func TestRun(t *testing.T) {
 		}
 	})
 	t.Run("the list command as JSON", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, TemperatureMired: 222})
 		device := deviceOf(server, "one", "Desk")
 		got := runCLI(t, []string{"list", "--json"}, []discovery.Device{device}, "", nil)
 		want := fmt.Sprintf(
@@ -451,8 +451,8 @@ func TestRun(t *testing.T) {
 		}
 	})
 	t.Run("the list command narrows the list to the selected light", func(t *testing.T) {
-		one := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
-		two := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 20, Temperature: 344})
+		one := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, TemperatureMired: 222})
+		two := testutil.NewLightServer(t, testutil.LightState{On: false, Brightness: 20, TemperatureMired: 344})
 		devices := []discovery.Device{deviceOf(one, "one", "Desk"), deviceOf(two, "two", "Studio")}
 		got := runCLI(t, []string{"list", "--device", "two"}, devices, "", nil)
 		want := "NAME    HOST       POWER  BRIGHTNESS  TEMPERATURE\n" +
@@ -465,7 +465,7 @@ func TestRun(t *testing.T) {
 	t.Run("a failed write exits with 1", func(t *testing.T) {
 		failing := newWriteFailingLight(
 			t,
-			testutil.LightState{On: false, Brightness: 50, Temperature: 222},
+			testutil.LightState{On: false, Brightness: 50, TemperatureMired: 222},
 			http.StatusInternalServerError,
 		)
 		device := discovery.Device{ID: "one", Name: "Desk", Host: failing.Host(), Port: failing.Port()}
@@ -478,7 +478,7 @@ func TestRun(t *testing.T) {
 			t.Fatalf("Run() = code %d, stdout %q, stderr %q; want code 1 and stderr %q",
 				got.code, got.stdout, got.stderr, want)
 		}
-		state := testutil.LightState{On: false, Brightness: 50, Temperature: 222}
+		state := testutil.LightState{On: false, Brightness: 50, TemperatureMired: 222}
 		if got := failing.State(); got != state {
 			t.Errorf("the light is %+v, want %+v", got, state)
 		}
@@ -561,7 +561,7 @@ func TestRun(t *testing.T) {
 		}
 	})
 	t.Run("a usage error never reaches the light", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, TemperatureMired: 222})
 		device := deviceOf(server, "one", "Desk")
 		got := runCLI(t, []string{"status", "--wat", "--host", addressOf(device)}, nil, "", nil)
 		want := "elgato-keylight: unknown flag \"--wat\"\n"
@@ -574,7 +574,7 @@ func TestRun(t *testing.T) {
 		}
 	})
 	t.Run("a usage error never reaches the light of a power command", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, TemperatureMired: 222})
 		device := deviceOf(server, "one", "Desk")
 		got := runCLI(t, []string{"on", "--wat", "--host", addressOf(device)}, nil, "", nil)
 		want := "elgato-keylight: unknown flag \"--wat\"\n"
@@ -587,7 +587,7 @@ func TestRun(t *testing.T) {
 		}
 	})
 	t.Run("a usage error never reaches the light of the set command", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, TemperatureMired: 222})
 		device := deviceOf(server, "one", "Desk")
 		got := runCLI(t, []string{"set", "--brightness=no", "--host", addressOf(device)}, nil, "", nil)
 		want := "elgato-keylight: invalid value \"no\" for --brightness: expected an integer from 0 to 100\n"
@@ -600,7 +600,7 @@ func TestRun(t *testing.T) {
 		}
 	})
 	t.Run("a failing light exits with 1", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, TemperatureMired: 222})
 		server.SetStatus(http.StatusInternalServerError)
 		device := deviceOf(server, "one", "Desk")
 		got := runCLI(t, []string{"status"}, []discovery.Device{device}, "", nil)
@@ -666,7 +666,7 @@ func TestRun(t *testing.T) {
 		}
 	})
 	t.Run("the flags before and after the command reach the light", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, TemperatureMired: 222})
 		device := deviceOf(server, "one", "Desk")
 		var discoveries atomic.Int32
 		discoverer := discovery.Func(func(context.Context) ([]discovery.Device, error) {
@@ -697,8 +697,8 @@ func TestRun(t *testing.T) {
 		}
 	})
 	t.Run("the environment host reaches the light", func(t *testing.T) {
-		flagLight := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 11, Temperature: 222})
-		envLight := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 22, Temperature: 222})
+		flagLight := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 11, TemperatureMired: 222})
+		envLight := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 22, TemperatureMired: 222})
 		env := map[string]string{"ELGATO_KEYLIGHT_HOST": envLight.Address()}
 		got := runCLI(t, []string{"status"}, nil, "", env)
 		want := "Power: on | Brightness: 22% | Color temperature: 4500 K\n"
@@ -714,7 +714,7 @@ func TestRun(t *testing.T) {
 		}
 	})
 	t.Run("a configured light is selectable", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, TemperatureMired: 222})
 		configPath := writeConfig(t, "[[devices]]\nhost = \""+server.Address()+"\"\n")
 		got := runCLI(t, []string{"status"}, nil, configPath, nil)
 		want := "Power: on | Brightness: 50% | Color temperature: 4500 K\n"
@@ -724,8 +724,8 @@ func TestRun(t *testing.T) {
 		}
 	})
 	t.Run("an ambiguous discovery reaches no light", func(t *testing.T) {
-		one := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 11, Temperature: 222})
-		two := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 22, Temperature: 222})
+		one := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 11, TemperatureMired: 222})
+		two := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 22, TemperatureMired: 222})
 		devices := []discovery.Device{deviceOf(one, "one", "Desk"), deviceOf(two, "two", "Studio")}
 		got := runCLI(t, []string{"status"}, devices, "", nil)
 		want := "elgato-keylight: multiple lights found (Desk, Studio); use --device NAME|ID|HOST to select one\n"
@@ -739,7 +739,7 @@ func TestRun(t *testing.T) {
 		}
 	})
 	t.Run("a nil discoverer falls back to the mDNS scan", func(t *testing.T) {
-		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, Temperature: 222})
+		server := testutil.NewLightServer(t, testutil.LightState{On: true, Brightness: 50, TemperatureMired: 222})
 		device := deviceOf(server, "one", "Desk")
 		var stdout, stderr bytes.Buffer
 		code := Run(
@@ -1060,28 +1060,28 @@ func TestParseArgs(t *testing.T) {
 			name: "the temperature with a value",
 			args: []string{"set", "--temperature", "4500"},
 			want: invocation{
-				command: "set", temperature: 222, temperatureSet: true, timeout: defaultTimeout,
+				command: "set", temperatureMired: 222, temperatureMiredSet: true, timeout: defaultTimeout,
 			},
 		},
 		{
 			name: "the temperature with an equal sign",
 			args: []string{"set", "--temperature=4500"},
 			want: invocation{
-				command: "set", temperature: 222, temperatureSet: true, timeout: defaultTimeout,
+				command: "set", temperatureMired: 222, temperatureMiredSet: true, timeout: defaultTimeout,
 			},
 		},
 		{
 			name: "the smallest temperature",
 			args: []string{"set", "--temperature=2900"},
 			want: invocation{
-				command: "set", temperature: 344, temperatureSet: true, timeout: defaultTimeout,
+				command: "set", temperatureMired: 344, temperatureMiredSet: true, timeout: defaultTimeout,
 			},
 		},
 		{
 			name: "the largest temperature",
 			args: []string{"set", "--temperature=7000"},
 			want: invocation{
-				command: "set", temperature: 143, temperatureSet: true, timeout: defaultTimeout,
+				command: "set", temperatureMired: 143, temperatureMiredSet: true, timeout: defaultTimeout,
 			},
 		},
 		{

@@ -83,17 +83,17 @@ Environment:
 `
 
 type invocation struct {
-	command        string
-	host           string
-	hostSet        bool
-	device         string
-	deviceSet      bool
-	timeout        time.Duration
-	json           bool
-	brightness     int
-	brightnessSet  bool
-	temperature    int
-	temperatureSet bool
+	command             string
+	host                string
+	hostSet             bool
+	device              string
+	deviceSet           bool
+	timeout             time.Duration
+	json                bool
+	brightness          int
+	brightnessSet       bool
+	temperatureMired    int
+	temperatureMiredSet bool
 }
 
 // Run executes one CLI invocation and returns its process exit code.
@@ -252,7 +252,7 @@ func parseArgs(args []string) (invocation, bool, error) {
 					light.MaxKelvin,
 				)
 			}
-			inv.temperature, inv.temperatureSet = mired, true
+			inv.temperatureMired, inv.temperatureMiredSet = mired, true
 		}
 	}
 	if inv.command == "" {
@@ -261,10 +261,10 @@ func parseArgs(args []string) (invocation, bool, error) {
 	if !knownCommand(inv.command) {
 		return invocation{}, false, fmt.Errorf("unknown command %q", inv.command)
 	}
-	if inv.command != "set" && (inv.brightnessSet || inv.temperatureSet) {
+	if inv.command != "set" && (inv.brightnessSet || inv.temperatureMiredSet) {
 		return invocation{}, false, errors.New("--brightness and --temperature are only valid with set")
 	}
-	if inv.command == "set" && !inv.brightnessSet && !inv.temperatureSet {
+	if inv.command == "set" && !inv.brightnessSet && !inv.temperatureMiredSet {
 		return invocation{}, false, errors.New("set requires --brightness and/or --temperature")
 	}
 	return inv, false, nil
